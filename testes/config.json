@@ -1,0 +1,38 @@
+{
+  "minutosFoco": 50,
+  "minutosPausa": 10,
+  "minutosAviso": 10,
+  "espectro": { "ativo": true, "canto": "direito", "tamanho": 3, "som": true, "efeitos": true, "voz": "abismo",
+                "volumes": { "geral": 100, "voz": 100, "golpe": 100, "zumbido": 50, "avanco": 100 } },
+
+  "agenda": {
+    "segunda": { "inicio": "07:00", "blocos": ["ler", "praticar"] },
+    "terca": { "inicio": "08:00", "blocos": ["ler", "revisar"] },
+    "quarta": { "inicio": "19:30", "blocos": ["praticar", "revisar"] },
+    "quinta": { "inicio": "08:00", "blocos": ["ler", "praticar"] },
+    "sexta": { "inicio": "07:00", "blocos": ["ler", "revisar"] }
+  },
+
+  "folgas": ["2026-12-25"],
+
+  "materias": {
+    "ler": { "nome": "Leitura", "link": "" },
+    "praticar": { "nome": "Prática", "link": "https://example.com" },
+    "revisar": { "nome": "Revisão", "link": "" }
+  },
+
+  "privacidade": { "navegador": true, "em": "2026-01-01" },
+
+  "bloqueios": [
+    { "id": "loja", "nome": "Loja", "liberadoNaPausa": false,
+      "programas": ["loja", "loja-web"], "sites": [] },
+    { "id": "jogo", "nome": "Jogo", "liberadoNaPausa": false,
+      "programas": ["jogo", "jogo cliente", "jogo-ux", "jogo-render", "jogo-servico", "Jogo Exemplo"], "sites": [] },
+    { "id": "fotos", "nome": "Fotos", "liberadoNaPausa": false,
+      "programas": [], "sites": ["fotos.example", "www.fotos.example"] },
+    { "id": "videos", "nome": "Vídeos", "liberadoNaPausa": false,
+      "programas": [], "sites": ["videos.example", "www.videos.example", "m.videos.example"] },
+    { "id": "conversa", "nome": "Conversa", "liberadoNaPausa": true,
+      "programas": ["conversa", "conversa.app"], "sites": ["web.conversa.example"] }
+  ]
+}

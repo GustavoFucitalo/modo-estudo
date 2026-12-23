@@ -1,0 +1,11 @@
+ModoEstudo.exe
+*.log
+vozes/
+hosts.original
+controle.json
+dados.json
+*.tmp
+node_modules/
+ferramentas/voz/bruto/
+ferramentas/voz/package*.json
+config.anterior.json

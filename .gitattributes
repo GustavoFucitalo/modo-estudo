@@ -1,0 +1,7 @@
+# Nao converter quebras de linha: os .ps1 dependem do BOM e dos bytes como estao.
+* -text
+*.ps1 diff
+*.cs diff
+*.html diff
+*.json diff
+*.md diff

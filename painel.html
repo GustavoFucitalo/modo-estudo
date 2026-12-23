@@ -1,0 +1,1258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modo Estudo</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 256x256">
+<meta name="theme-color" content="#0a0a0c">
+<style>
+  :root { --fundo:#0a0a0c; --plano:#121216; --linha:#26272c; --texto:#e9e9ec; --suave:#8f9199; --cor:#e2c25e; --calma:cubic-bezier(.2,.7,.2,1); color-scheme:dark; }
+  body[data-fase="pausa"] { --cor:#9db0c6; }
+  * { box-sizing:border-box; margin:0; }
+  html { scrollbar-color:var(--linha) transparent; }
+  body { min-height:100vh; background:var(--fundo); color:var(--texto); font:16px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif; display:flex; flex-direction:column; overflow-x:hidden; user-select:none; }
+  input, textarea { user-select:text; }
+
+  /* O sinal: um facho que só acende durante o foco e projeta o anel. */
+  #sinal { position:fixed; inset:-60px; z-index:-1; pointer-events:none; opacity:0; transition:opacity 2.4s var(--calma); filter:blur(30px); }
+  #sinal::before { content:""; position:absolute; inset:0; background:linear-gradient(to top, rgb(226 194 94 / .2), rgb(226 194 94 / .04) 75%, transparent); clip-path:polygon(47% 100%, 53% 100%, 72% 0, 28% 0); }
+  body[data-fase="foco"]:not(.config) #sinal { opacity:1; }
+
+  header { position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; height:44px; padding-left:18px; background:var(--fundo); user-select:none; }
+  body[data-fase="foco"]:not(.config) header { background:transparent; }
+  .marca { display:flex; align-items:center; gap:12px; color:var(--suave); font-size:13px; }
+  .marca svg { width:17px; height:17px; fill:var(--texto); }
+  .barra { display:flex; height:100%; }
+  .barra button { width:46px; height:100%; padding:0; display:grid; place-items:center; color:var(--suave); }
+  .barra button:hover { background:#1d1e23; color:var(--texto); }
+  .barra #som.ligado { color:var(--cor); }
+  .barra #fechar:hover { background:#b3261e; color:#fff; }
+  .barra svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.2; }
+  #janela { display:flex; margin-left:10px; }
+
+  #sons { position:fixed; inset:48px 12px auto auto; width:236px; padding:10px; background:var(--plano); color:var(--texto); border:1px solid var(--linha); border-radius:6px; opacity:0; translate:0 -6px; transition:opacity .18s var(--calma), translate .18s var(--calma), overlay .18s allow-discrete, display .18s allow-discrete; }
+  #sons:popover-open { opacity:1; translate:0 0; }
+  @starting-style { #sons:popover-open { opacity:0; translate:0 -6px; } }
+  #sons fieldset { display:block; margin:0; }
+  #sons fieldset label { display:block; padding:7px 10px; border-radius:3px; color:var(--suave); cursor:pointer; transition:color .18s, background .18s; }
+  #sons fieldset label:hover { color:var(--texto); background:#1d1e23; }
+  #sons fieldset label:has(:checked) { color:var(--cor); }
+  #sons fieldset label:has(:focus-visible) { outline:1.5px solid var(--cor); outline-offset:-2px; }
+  #sons fieldset input { position:absolute; opacity:0; pointer-events:none; }
+  #sons .volume { display:flex; align-items:center; gap:12px; margin-top:8px; padding:12px 10px 6px; border-top:1px solid var(--linha); color:var(--suave); font-size:14px; }
+  #volume { flex:1; min-width:0; accent-color:var(--cor); cursor:pointer; }
+
+  #sessao { flex:1; display:grid; grid-template-columns:minmax(0,1fr) minmax(320px,460px) minmax(0,1fr); gap:0 40px; align-items:center; padding:8px 40px 20px; }
+  .foco { grid-column:2; display:grid; justify-items:center; }
+  .lado { grid-column:3; width:100%; max-width:300px; justify-self:end; }
+  #relogio { position:relative; width:min(420px,100%,56vh); min-width:280px; aspect-ratio:1; display:grid; place-items:center; margin-bottom:30px; }
+  #anel { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
+  #anel circle { fill:none; stroke-width:3; }
+  #anel .base { stroke:var(--linha); }
+  #anel .foco-arco { stroke:#e2c25e; }
+  #anel .pausa-arco { stroke:#9db0c6; }
+  .mostrador { position:relative; width:78%; text-align:center; }
+  #rotulo { color:var(--suave); font-size:15px; }
+  #tempo { font:300 112px/1 Bahnschrift,"Segoe UI",sans-serif; font-variant-numeric:tabular-nums; letter-spacing:-.03em; margin:10px 0 14px; }
+  #tempo.longo { font-size:86px; }
+  #tempo.texto { font-size:42px; line-height:1.15; letter-spacing:-.01em; text-wrap:balance; }
+  #materia { font-size:18px; font-weight:400; line-height:1.3; text-wrap:balance; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+
+  button, .botao { font:inherit; color:var(--suave); background:none; border:0; border-radius:3px; padding:9px 14px; cursor:pointer; text-decoration:none; display:inline-block; transition:color .18s, background .18s; }
+  button:hover, .botao:hover { color:var(--texto); }
+  .forte { background:var(--texto); color:#0a0a0c; font-weight:600; padding:9px 20px; }
+  .forte:hover { background:#fff; color:#0a0a0c; }
+  :focus-visible { outline:1.5px solid var(--cor); outline-offset:2px; }
+  .acoes { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .foco .acoes { justify-content:center; margin-top:10px; }
+  .aviso { color:var(--suave); font-size:14px; margin-top:12px; }
+  .foco .aviso { text-align:center; }
+
+  h2 { font-size:15px; font-weight:600; margin-bottom:6px; }
+  ul, ol { list-style:none; padding:0; }
+  li { display:flex; align-items:center; gap:10px; padding:7px 0; }
+  li label { flex:1; display:flex; gap:12px; align-items:center; cursor:pointer; overflow-wrap:anywhere; }
+  li.feita span { color:var(--suave); text-decoration:line-through; }
+  li button { padding:3px 0 3px 8px; font-size:14px; }
+  .riscavel li button { opacity:0; }
+  #efeitos { display:flex; align-items:center; gap:10px; margin-top:14px; padding:6px 0; color:var(--suave); font-size:14px; cursor:pointer; }
+  #efeitos:hover { color:var(--texto); }
+  #efeitos input { width:30px; border-radius:9px; background:radial-gradient(circle at 8px 50%,#8b8d96 5px,transparent 5.5px); }
+  #efeitos input:checked { background:radial-gradient(circle at 20px 50%,var(--fundo) 5px,transparent 5.5px) var(--texto); }
+  .riscavel li:hover button, .riscavel li button:focus-visible { opacity:1; }
+  input[type=checkbox] { appearance:none; width:17px; height:17px; flex:none; border:1px solid #5b5d66; border-radius:2px; cursor:pointer; transition:background .18s, border-color .18s; }
+  input[type=checkbox]:checked { background:var(--texto) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5 6.5 12 13 4.5' fill='none' stroke='%230a0a0c' stroke-width='2'/%3E%3C/svg%3E"); border-color:var(--texto); }
+  form { display:flex; }
+  input[type=text], input[type=time], input[type=number], input[type=date], select { font:inherit; color:var(--texto); background:transparent; border:0; border-bottom:1px solid var(--linha); border-radius:0; padding:7px 2px; max-width:100%; transition:border-color .18s; }
+  textarea { font:inherit; color:var(--texto); background:var(--plano); border:1px solid transparent; border-radius:3px; padding:9px 11px; width:100%; min-height:76px; resize:vertical; }
+  input:hover, select:hover { border-bottom-color:#5b5d66; }
+  input[type=text]:focus, input[type=time]:focus, input[type=number]:focus, input[type=date]:focus, select:focus { outline:0; border-bottom-color:var(--cor); }
+  textarea:focus { outline:0; border-color:var(--cor); }
+  option { background:var(--plano); }
+  #nova input, #novaDistracao input { flex:1; min-width:0; }
+  ::placeholder { color:var(--suave); opacity:1; }
+  details { margin-top:30px; }
+  summary { cursor:pointer; font-size:15px; font-weight:600; list-style:none; display:flex; justify-content:space-between; }
+  summary::-webkit-details-marker { display:none; }
+  summary::after { content:"Ver"; font-weight:400; font-size:14px; color:var(--suave); }
+  details[open] summary::after { content:"Ocultar"; }
+  #itens { margin-top:6px; }
+  #itens span { flex:1; }
+  #itens small { color:var(--suave); font-size:14px; padding:3px 0; }
+  .so-leitor { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  #paradas, #fechamento { margin-bottom:30px; }
+  #depois { margin-top:30px; }
+  #depois ul { max-height:210px; overflow:auto; }
+  #depois .aviso { margin-top:8px; }
+  #paradas div { display:flex; align-items:center; gap:12px; }
+  #paradas label { flex:0 0 96px; color:var(--suave); font-size:14px; line-height:1.3; overflow-wrap:anywhere; }
+  #paradas input { flex:1; min-width:0; }
+  #naoEstudei { padding-inline:8px; }
+  body.quieto #plano:placeholder-shown { opacity:0; }
+  #fechamento button { margin-top:10px; }
+  #planoFim { margin-bottom:22px; }
+  #planoFim label { display:flex; gap:12px; align-items:center; cursor:pointer; overflow-wrap:anywhere; }
+  #plano { field-sizing:content; min-height:0; width:auto; min-width:260px; max-width:100%; resize:none; text-align:center; background:transparent; font-size:17px; padding:7px 12px; margin-bottom:8px; }
+  #plano:hover { background:var(--plano); }
+  #parada { color:var(--suave); font-size:15px; text-align:center; margin-bottom:14px; overflow-wrap:anywhere; }
+
+  footer button { padding:0; font-size:14px; text-decoration:underline; text-decoration-color:var(--linha); text-underline-offset:4px; }
+  footer div { display:flex; gap:18px; }
+  #registros { max-height:52vh; overflow:auto; margin-bottom:20px; }
+  #registros li { display:block; padding:12px 0; border-top:1px solid var(--linha); }
+  #registros time { font-size:14px; color:var(--suave); }
+  #registros p { margin:2px 0 0; color:var(--texto); white-space:pre-wrap; overflow-wrap:anywhere; }
+  #registros .feitas { color:var(--suave); font-size:14px; }
+  footer { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:0 40px 20px; color:var(--suave); font-size:14px; }
+
+  /* Vigília: sem mexer no mouse durante o foco, só o tempo fica aceso. */
+  header, .lado, footer, .foco .acoes, #efeitos, #abrir { transition:opacity .5s var(--calma); }
+  body.quieto { cursor:none; }
+  body.quieto header, body.quieto footer, body.quieto .foco .acoes, body.quieto #efeitos, body.quieto #abrir { opacity:0; transition-duration:1.6s; }
+  body.quieto .lado { opacity:.28; transition-duration:1.6s; }
+
+  dialog { margin:auto; width:min(440px,calc(100vw - 40px)); background:var(--plano); color:var(--texto); border:1px solid var(--linha); border-radius:6px; padding:28px; opacity:0; translate:0 10px; transition:opacity .22s var(--calma), translate .22s var(--calma), overlay .22s allow-discrete, display .22s allow-discrete; }
+  dialog[open] { opacity:1; translate:0 0; }
+  @starting-style { dialog[open] { opacity:0; translate:0 10px; } }
+  dialog::backdrop { background:rgb(0 0 0 / .72); }
+  dialog.largo { width:min(620px,calc(100vw - 40px)); }
+  #apBusca { width:100%; }
+  #apLista { max-height:min(46vh,420px); overflow-y:auto; margin:6px 0 14px; }
+  #apLista h3 { font-size:14px; font-weight:400; color:var(--suave); margin:16px 0 4px; }
+  #apLista .grade { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:0 18px; }
+  #apLista label { display:flex; align-items:center; gap:12px; padding:8px 2px; cursor:pointer; min-width:0; }
+  #apLista label:has(:disabled) { opacity:.45; cursor:default; }
+  #apLista label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #apLista label small { color:var(--suave); font-size:13px; margin-left:auto; white-space:nowrap; }
+  #apMais { padding:6px 0; margin-bottom:18px; font-size:14px; }
+  dialog h2 { font-size:19px; line-height:1.35; margin-bottom:14px; text-wrap:balance; }
+  dialog p { margin-bottom:22px; color:var(--suave); }
+  fieldset { border:0; padding:0; margin-bottom:16px; display:flex; gap:18px; flex-wrap:wrap; }
+  legend { margin-bottom:8px; color:var(--suave); }
+  fieldset input { accent-color:var(--texto); margin-right:6px; }
+  .campos { display:flex; gap:22px; flex-wrap:wrap; margin-bottom:18px; }
+  .campos label { display:grid; gap:2px; color:var(--suave); font-size:14px; }
+
+  #ajustes { flex:1; width:100%; max-width:920px; margin:0 auto; padding:26px 40px 0; }
+  #ajustes h1 { font:300 34px/1.2 Bahnschrift,"Segoe UI",sans-serif; margin-bottom:34px; }
+  .grupo { margin-bottom:46px; }
+  .grupo h2 { font-size:17px; }
+  .grupo > p { color:var(--suave); font-size:14px; margin-bottom:10px; }
+  .grupo button { padding:6px 0; margin-right:12px; font-size:14px; }
+  .linha { display:flex; align-items:center; gap:8px 18px; flex-wrap:wrap; padding:6px 0; min-height:46px; }
+  .grupo .sinalzinho { width:30px; height:30px; padding:0; margin:0 -12px 0 0; font-size:20px; line-height:1; }
+  .linha > label:first-child { width:128px; display:flex; align-items:center; gap:12px; cursor:pointer; }
+  .linha input[type=text] { flex:1 1 180px; width:auto; min-width:0; }
+  .linha label:not(:first-child) { display:flex; align-items:center; gap:10px; font-size:14px; color:var(--suave); cursor:pointer; }
+  .linha > label.inteiro { width:auto; font-size:15px; }
+  .linha small { color:var(--suave); font-size:14px; min-width:70px; }
+  .linha span { min-width:260px; }
+  .linha input[type=range] { flex:0 1 180px; min-width:110px; accent-color:var(--texto); }
+  .linha input[type=range]:disabled { opacity:.4; }
+  .linha input[type=range] + small { min-width:44px; }
+  input[type=number] { width:64px; }
+  .bloqueio { margin:0; border-top:1px solid var(--linha); }
+  .bloqueio summary { padding:13px 0; font-weight:400; font-size:16px; gap:16px; justify-content:flex-start; }
+  .bloqueio summary small { color:var(--suave); font-size:14px; flex:1; }
+  .bloqueio summary::after { content:"Editar"; }
+  .bloqueio[open] summary::after { content:"Fechar"; }
+  .bloqueio > div:last-child { padding-bottom:16px; }
+  button:disabled { opacity:.35; cursor:default; }
+  .duas { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-top:8px; }
+  .duas label { color:var(--suave); font-size:14px; }
+  .duas textarea { margin-top:4px; }
+  #salvarBarra { position:sticky; bottom:0; background:var(--fundo); padding:16px 0 20px; border-top:1px solid var(--linha); }
+  #erroAjustes { color:#ff9d8f; margin-bottom:10px; }
+
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration:.26s; }
+  [hidden] { display:none !important; }
+  @media (max-width:1040px) { #sessao { grid-template-columns:minmax(0,460px); justify-content:center; align-content:center; row-gap:34px; padding-inline:24px; } .foco, .lado { grid-column:1; } .lado { justify-self:center; max-width:400px; } footer, #ajustes { padding-inline:24px; } }
+  @media (prefers-reduced-motion:reduce) { *, *::before, ::view-transition-old(root), ::view-transition-new(root) { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<div id="sinal"></div>
+<header>
+  <div class="marca"><svg viewBox="50 36 156 180" aria-hidden="true"><path d="M58 44 101 110h54l43-66v164h-35v-57l-35 30-35-30v57H58z"/></svg><time id="data"></time></div>
+  <div class="barra">
+    <button id="som" popovertarget="sons" aria-label="Som de fundo" title="Som de fundo"><svg viewBox="0 0 16 16"><path d="M2 6.2v3.6h2.4L8 12.8V3.2L4.4 6.2zM10.4 5.8a3.2 3.2 0 0 1 0 4.4M12.3 3.9a5.8 5.8 0 0 1 0 8.2"/></svg></button>
+    <button id="abrirAjustes" aria-label="Configurações" title="Configurações"><svg viewBox="0 0 16 16"><path d="M1.5 5h7M12.5 5h2M1.5 11h2M7.5 11h7"/><circle cx="10.5" cy="5" r="1.9"/><circle cx="5.5" cy="11" r="1.9"/></svg></button>
+    <button id="cheia" aria-label="Tela cheia" title="Tela cheia"><svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+    <div id="janela" hidden>
+      <button id="minimizar" aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16"><path d="M3.5 8.5h9"/></svg></button>
+      <button id="expandir" aria-label="Expandir" title="Expandir"><svg viewBox="0 0 16 16"><path id="expandirIcone" d="M3.5 3.5h9v9h-9z"/></svg></button>
+      <button id="fechar" aria-label="Fechar" title="Fechar"><svg viewBox="0 0 16 16"><path d="m3.7 3.7 8.6 8.6M12.3 3.7l-8.6 8.6"/></svg></button>
+    </div>
+  </div>
+</header>
+<div id="sons" popover>
+  <fieldset id="listaSons"><legend class="so-leitor">Som de fundo</legend></fieldset>
+  <label class="volume">Volume<input type="range" id="volume" min="5" max="100" step="5"></label>
+</div>
+<main id="sessao">
+  <section class="foco">
+    <div id="relogio">
+      <svg id="anel" viewBox="0 0 400 400" aria-hidden="true"><g id="trilha"></g></svg>
+      <div class="mostrador">
+        <p id="rotulo"></p>
+        <div id="tempo" role="timer"></div>
+        <h1 id="materia"></h1>
+      </div>
+    </div>
+    <textarea id="plano" rows="1" maxlength="120" placeholder="O que você quer terminar hoje?" aria-label="Plano da sessão" hidden></textarea>
+    <p id="parada" hidden></p>
+    <a id="abrir" class="botao forte" target="_blank" rel="noopener" hidden></a>
+    <div id="controles" class="acoes">
+      <button id="iniciar" class="forte">Estudar agora</button>
+      <button id="retomar" class="forte">Retomar</button>
+      <button id="reativar" class="forte">Reativar sessão</button>
+      <button id="pausar">Pausar</button>
+      <button id="cancelar">Cancelar sessão</button>
+    </div>
+    <label id="efeitos" title="Desligados, ele ainda fala os avisos" hidden><input type="checkbox" role="switch" aria-describedby="efeitosDica">Efeitos do Espectro</label>
+    <p id="efeitosDica" hidden>Desligados, ele ainda fala os avisos.</p>
+    <p id="erro" class="aviso" role="alert" hidden></p>
+    <p id="anuncio" class="so-leitor" role="status"></p>
+  </section>
+  <section class="lado">
+    <div id="paradas" hidden></div>
+    <div id="fechamento" hidden>
+      <div id="planoFim"><h2>Terminou o plano?</h2><label><input type="checkbox" id="planoFeito"><span id="planoTexto"></span></label></div>
+      <h2><label for="nota">O que você aprendeu hoje?</label></h2>
+      <textarea id="nota" placeholder="Opcional"></textarea>
+      <div class="acoes"><button id="concluir" class="forte">Registrar sessão</button><button id="naoEstudei">Não estudei</button></div>
+    </div>
+    <div id="listas">
+    <h2>Tarefas</h2>
+    <ul id="tarefas" class="riscavel"></ul>
+    <form id="nova">
+      <input type="text" id="texto" maxlength="120" placeholder="Nova tarefa" aria-label="Nova tarefa">
+      <button>Adicionar</button>
+    </form>
+    <p id="limite" class="aviso" hidden>Três tarefas bastam. Termine estas primeiro.</p>
+    <section id="depois" hidden>
+      <h2>Para depois</h2>
+      <ul id="distracoes" class="riscavel"></ul>
+      <form id="novaDistracao">
+        <input type="text" id="distracao" maxlength="120" placeholder="Anotar distração" aria-label="Anotar distração">
+        <button>Anotar</button>
+      </form>
+      <p id="anotadas" class="aviso" role="status"></p>
+      <p id="dicaAtalho" class="aviso" hidden>Em qualquer programa: Ctrl + Alt + D</p>
+    </section>
+    </div>
+    <details id="blocos" hidden>
+      <summary id="resumoBlocos"></summary>
+      <ul id="itens"></ul>
+    </details>
+  </section>
+</main>
+<footer><div><p id="sequencia"></p><button id="abrirHistorico">Histórico</button></div><p id="proxima"></p></footer>
+
+<main id="ajustes" hidden>
+  <h1>Configurações</h1>
+  <section class="grupo"><h2>Horários</h2><p>Marque os dias de estudo e escolha a matéria de cada bloco.</p><div id="aDias"></div></section>
+  <section class="grupo"><h2>Folgas</h2><p>Nesses dias não há sessão.</p><div id="aFolgas"></div><div class="linha"><input type="date" id="novaFolga" aria-label="Data da folga"><button id="maisFolga">Adicionar folga</button></div></section>
+  <section class="grupo"><h2>Duração</h2><div id="aRitmo"></div></section>
+  <section class="grupo"><h2>Matérias</h2><div id="aMaterias"></div><button id="maisMateria">Adicionar matéria</button></section>
+  <section class="grupo"><h2>Bloqueios</h2><p>Ficam bloqueados durante a sessão. Sua lista fica só neste PC.</p><div id="aBloqueios"></div><button id="escolherApps">Escolher apps e sites</button><button id="maisBloqueio">Adicionar manualmente</button></section>
+  <section class="grupo"><h2>Espectro</h2><p>Medita no canto da tela enquanto você estuda e vem ao centro se você tentar abrir algo bloqueado. Se você desbloquear algo da lista e usar, ele resmunga a cada minuto. Clique nele para abrir o app; com o botão direito, ele sai da frente por 10 segundos.</p><div id="aEspectro"></div></section>
+  <section class="grupo"><h2>Privacidade</h2><p>Horários, bloqueios, tarefas, anotações e histórico ficam só neste PC. O app não tem conta, anúncio nem rastreamento, e não envia nada a ninguém.</p>
+    <div class="linha"><label class="inteiro"><input type="checkbox" id="pNavegador">Conferir o endereço da aba aberta, para barrar sites bloqueados que já estavam abertos</label></div>
+    <button id="baixarDados">Baixar meus dados</button><button id="apagarHistorico">Apagar tarefas e histórico</button><button id="apagarTudo">Apagar tudo</button>
+  </section>
+  <div id="salvarBarra">
+    <p id="erroAjustes" role="alert" hidden></p>
+    <div class="acoes"><button id="salvarAjustes" class="forte">Salvar</button><button id="descartar"></button></div>
+  </div>
+</main>
+
+<dialog id="historicoDlg" aria-labelledby="hTitulo">
+  <h2 id="hTitulo">Histórico</h2>
+  <ol id="registros" reversed></ol>
+  <button id="hFechar" class="forte">Voltar</button>
+</dialog>
+
+<dialog id="agoraDlg" aria-labelledby="aTitulo">
+  <h2 id="aTitulo">Estudar agora</h2>
+  <div class="campos">
+    <label>Matéria<select id="agMateria"></select></label>
+    <label>Blocos de foco<select id="agBlocos"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+  </div>
+  <div class="campos"><label style="flex:1">O que você quer terminar?<input type="text" id="agPlano" maxlength="120" placeholder="Opcional"></label></div>
+  <p id="agTexto"></p>
+  <div class="acoes"><button id="agSim" class="forte">Começar</button><button id="agNao">Voltar</button></div>
+</dialog>
+
+<dialog id="privacidadeDlg" aria-labelledby="pTitulo">
+  <h2 id="pTitulo">Seus dados ficam com você</h2>
+  <p>Tarefas, anotações, histórico e bloqueios ficam guardados só neste PC. Nada é enviado, e você pode baixar ou apagar tudo em Configurações.</p>
+  <h2>Posso conferir o endereço da aba aberta?</h2>
+  <p>Durante a sessão, o app lê o endereço e o título da aba em uso só para saber se o site está na sua lista. Ele não guarda o endereço e não lê a página. Sem isso, um site bloqueado que já estava aberto pode continuar funcionando.</p>
+  <div class="acoes"><button id="pSim" class="forte">Permitir</button><button id="pNao">Não permitir</button></div>
+</dialog>
+
+<dialog id="appsDlg" class="largo" aria-labelledby="apTitulo">
+  <h2 id="apTitulo">O que distrai você?</h2>
+  <div id="apPergunta">
+    <p>Posso procurar os apps instalados neste PC? Leio só os nomes, no menu Iniciar, na Microsoft Store e entre os programas abertos. A lista aparece aqui, não é guardada nem enviada.</p>
+    <div class="acoes"><button id="apProcurar" class="forte">Procurar</button><button id="apSem">Escolher sem procurar</button></div>
+  </div>
+  <div id="apEscolha" hidden>
+    <input type="text" id="apBusca" placeholder="Buscar" aria-label="Buscar app">
+    <div id="apLista"></div>
+    <button id="apMais" hidden></button>
+    <div class="acoes"><button id="apSim" class="forte">Adicionar</button><button id="apNao">Voltar</button></div>
+  </div>
+</dialog>
+
+<dialog id="confirmar" aria-labelledby="cTitulo" aria-describedby="cTexto">
+  <h2 id="cTitulo"></h2>
+  <fieldset id="cMinutos">
+    <legend>Por quanto tempo?</legend>
+    <label><input type="radio" name="min" value="5" checked>5 min</label>
+    <label><input type="radio" name="min" value="15">15 min</label>
+    <label><input type="radio" name="min" value="30">30 min</label>
+    <label><input type="radio" name="min" value="60">1 hora</label>
+  </fieldset>
+  <p id="cTexto"></p>
+  <div class="acoes">
+    <button id="cNao" class="forte" autofocus>Não, continuar estudando</button>
+    <button id="cSim"></button>
+  </div>
+</dialog>
+
+<script>
+let C = null, versao = '';
+const $ = id => document.getElementById(id);
+const DIAS = ['domingo','segunda','terca','quarta','quinta','sexta','sabado'];
+const agora = () => new Date();
+const chave = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const hora = d => d.toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
+const MIN = 60000;
+const el = (tag, props = {}, ...filhos) => { const x = Object.assign(document.createElement(tag), props); x.append(...filhos); return x; };
+
+// Tarefas e sequência ficam no servidor local, para valer em qualquer janela.
+let dados = null;
+const salvar = () => fetch('/dados', { method:'POST', headers:{ 'X-Modo-Estudo':'1' }, body:JSON.stringify(dados) })
+  .then(r => { if (!r.ok) throw 0; }).catch(() => falha('Não consegui salvar. Tente de novo em instantes.'));
+// Antes as tarefas eram separadas por dia, e as pendentes sumiam no dia seguinte.
+function emLista(tarefas) {
+  if (Array.isArray(tarefas)) return tarefas;
+  return Object.keys(tarefas).sort().flatMap(dia => tarefas[dia].map(t => ({ texto:t.texto, feitaEm:t.feita ? dia : null })));
+}
+async function carregarDados() {
+  const lido = { tarefas:[], sessoes:{}, depois:[], paradas:{}, ...(await (await fetch('/dados')).json()) };
+  lido.tarefas = emLista(lido.tarefas);
+  // Versões antigas guardavam no navegador: junta o que houver e limpa.
+  const antigo = JSON.parse(localStorage.getItem('modo-estudo') || 'null');
+  if (antigo) {
+    lido.tarefas = [...emLista(antigo.tarefas || []), ...lido.tarefas];
+    lido.sessoes = { ...antigo.sessoes, ...lido.sessoes };
+    const r = await fetch('/dados', { method:'POST', headers:{ 'X-Modo-Estudo':'1' }, body:JSON.stringify(lido) });
+    if (r.ok) localStorage.removeItem('modo-estudo');
+  }
+  lido.depois = lido.depois.filter(t => !t.feitaEm || t.feitaEm === chave(agora()));
+  dados = lido;
+}
+
+function sessao(d) {
+  // A sessão criada em "Estudar agora" substitui a do dia.
+  const extra = controle && controle.data === chave(d) && controle.extra;
+  const dia = extra || (!C.folgas.includes(chave(d)) && C.agenda[DIAS[d.getDay()]]);
+  if (!dia) return null;
+  const [h, m] = dia.inicio.split(':').map(Number);
+  const inicio = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
+  const partes = [];
+  let t = +inicio;
+  dia.blocos.forEach((id, i) => {
+    if (i) { partes.push({ fase:'pausa', id, de:t, ate:t + C.minutosPausa*MIN }); t += C.minutosPausa*MIN; }
+    partes.push({ fase:'foco', id, de:t, ate:t + C.minutosFoco*MIN }); t += C.minutosFoco*MIN;
+  });
+  return { chave:chave(d), inicio, fim:new Date(t), partes };
+}
+function proximaSessao(depois) {
+  for (let i = 0; i < 60; i++) {
+    const s = sessao(new Date(depois.getFullYear(), depois.getMonth(), depois.getDate() + i));
+    if (s && s.inicio > depois) return s;
+  }
+  return null;
+}
+// Guarda cada agenda com a data em que passou a valer: mudar os dias não apaga a sequência antiga.
+function registrarHistorico() {
+  const h = dados.historico ||= [], ultimo = h[h.length - 1], hoje = chave(agora());
+  const nova = { desde:hoje, dias:Object.keys(C.agenda), folgas:C.folgas };
+  if (ultimo && JSON.stringify([ultimo.dias, ultimo.folgas]) === JSON.stringify([nova.dias, nova.folgas])) return;
+  if (ultimo && ultimo.desde === hoje) h.pop();
+  h.push(nova); salvar();
+}
+function sequencia(n) {
+  let total = 0;
+  for (let i = 0; i < 400; i++) {
+    const d = new Date(n.getFullYear(), n.getMonth(), n.getDate() - i), k = chave(d);
+    if (dados.sessoes[k]) { total++; continue; }
+    if (!i) continue;   // a sessão de hoje ainda pode ser registrada
+    const a = (dados.historico || []).filter(h => h.desde <= k).pop();
+    if (a && a.dias.includes(DIAS[d.getDay()]) && !a.folgas.includes(k)) break;
+  }
+  return total;
+}
+const quando = (d, n) => {
+  const dias = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+  const nome = dias === 0 ? 'hoje' : dias === 1 ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'numeric' });
+  return `${nome} às ${hora(d)}`;
+};
+
+// Mostra as pendentes e as concluídas hoje.
+function desenharLista(onde, lista, redesenhar) {
+  const hoje = chave(agora());
+  onde.replaceChildren(...lista.filter(t => !t.feitaEm || t.feitaEm === hoje).map(t => {
+    const mudar = () => { salvar(); redesenhar(); };
+    return el('li', { className:t.feitaEm ? 'feita' : '' },
+      el('label', {}, el('input', { type:'checkbox', checked:!!t.feitaEm, onchange() { t.feitaEm = this.checked ? hoje : null; mudar(); } }), el('span', { textContent:t.texto })),
+      el('button', { textContent:'Remover', ariaLabel:'Remover ' + t.texto, onclick() { lista.splice(lista.indexOf(t), 1); mudar(); } }));
+  }));
+}
+function desenharTarefas() {
+  desenharLista($('tarefas'), dados.tarefas, desenharTarefas);
+  const cheia = dados.tarefas.filter(t => !t.feitaEm).length >= 3;
+  $('nova').hidden = cheia;
+  $('limite').hidden = !cheia;
+}
+$('nova').onsubmit = ev => {
+  ev.preventDefault();
+  const texto = $('texto').value.trim();
+  if (!texto) return;
+  dados.tarefas.push({ texto, feitaEm:null });
+  $('texto').value = ''; salvar(); desenharTarefas();
+};
+
+// Distrações: anotar tira da cabeça. A lista só aparece fora do foco.
+let depoisDe = '';
+function desenharDepois() {
+  const fase = document.body.dataset.fase, emFoco = fase === 'foco', emSessao = fase !== 'fora';
+  const versao = fase + atalho + JSON.stringify(dados.depois);
+  if (versao === depoisDe) return;
+  depoisDe = versao;
+  const n = dados.depois.filter(t => !t.feitaEm).length;
+  $('depois').hidden = !emSessao && !dados.depois.length;
+  $('distracoes').hidden = emFoco;
+  $('novaDistracao').hidden = !emSessao;
+  $('dicaAtalho').hidden = !emFoco || !atalho;
+  $('anotadas').textContent = !emFoco || !n ? '' : n === 1 ? '1 anotada. Aparece no intervalo.' : `${n} anotadas. Aparecem no intervalo.`;
+  $('anotadas').hidden = !$('anotadas').textContent;
+  if (!emFoco) desenharLista($('distracoes'), dados.depois, desenharDepois);
+}
+function anotar(texto) {
+  dados.depois.push({ texto:texto.slice(0, 120), feitaEm:null });
+  salvar(); desenharDepois();
+}
+$('novaDistracao').onsubmit = ev => {
+  ev.preventDefault();
+  const texto = $('distracao').value.trim();
+  if (!texto) return;
+  $('distracao').value = ''; anotar(texto);
+};
+
+// Onde parei: um ponto por matéria, perguntado no intervalo e no fim.
+let paradasDe = '', paradaMudou = false;
+function desenharParadas(ids, dia) {
+  ids = [...new Set(ids)].filter(id => C.materias[id]);
+  const versao = dia + ids.map(id => id + C.materias[id].nome).join();
+  $('paradas').hidden = !ids.length;
+  if (versao === paradasDe) return;
+  paradasDe = versao;
+  // O intervalo pode acabar com você ainda escrevendo.
+  if (paradaMudou) { paradaMudou = false; salvar(); }
+  $('paradas').replaceChildren(el('h2', { textContent:'Onde você parou?' }), ...ids.map(id => {
+    const antes = dados.paradas[id];
+    return el('div', {}, el('label', { htmlFor:'p-' + id, textContent:C.materias[id].nome }),
+      el('input', { type:'text', id:'p-' + id, maxLength:120, placeholder:'Aula 12, minuto 8', value:antes && antes.em === dia ? antes.texto : '',
+        oninput() {
+          const texto = this.value.trim();
+          if (texto) dados.paradas[id] = { texto, em:dia }; else if (antes) dados.paradas[id] = antes; else delete dados.paradas[id];
+          paradaMudou = true;
+        },
+        onchange() { paradaMudou = false; salvar(); },
+        onkeydown(e) { if (e.key === 'Enter') this.blur(); } }));
+  }));
+}
+
+// O plano fica junto dos comandos do dia, porque o aviso antes da sessão também o preenche.
+let planoNovo = null;   // escrito aqui e ainda não confirmado pelo servidor
+const planoDoDia = () => planoNovo ?? (controle && controle.data === chave(agora()) && controle.plano || '');
+async function enviarPlano() {
+  const enviado = planoNovo;
+  const erro = await postar('/acao', { acao:'planejar', plano:enviado });
+  if (!erro && planoNovo === enviado) planoNovo = null;
+  if (erro) falha(erro);
+}
+$('plano').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('plano').blur(); } };
+$('plano').onblur = () => {
+  const texto = $('plano').value.replace(/\s+/g, ' ').trim();
+  if (texto !== planoDoDia()) { planoNovo = texto; enviarPlano(); }
+};
+
+// Comandos dados no painel. O servidor local guarda; o bloqueio obedece em poucos segundos.
+let controle = null;
+function lerControle(n) {
+  const c = controle && controle.data === chave(n) ? controle : { cancelada:false, pausadaDesde:0, pausaAte:0, atraso:0, liberados:[] };
+  const pausada = c.pausadaDesde > 0 && n < c.pausaAte;
+  const atraso = c.atraso + (c.pausadaDesde ? Math.min(+n, c.pausaAte) - c.pausadaDesde : 0);
+  return { cancelada:c.cancelada, pausada, pausaAte:c.pausaAte, atraso, liberados:[].concat(c.liberados || []) };
+}
+function falha(texto) { $('erro').textContent = texto; $('erro').hidden = !texto; }
+async function receber(resposta) {
+  controle = await resposta.json();
+  if (controle.versao !== versao) {
+    C = await (await fetch('/config.json')).json();
+    versao = controle.versao; trilhaDe = itensDe = '';
+    registrarHistorico();
+  }
+}
+async function buscar() {
+  try { if (!dados) await carregarDados(); await receber(await fetch('/controle')); falha(''); if (planoNovo !== null) await enviarPlano(); perguntarPrivacidade(); }
+  catch { falha('Os controles não estão respondendo. Eles religam sozinhos em até 5 minutos.'); }
+}
+// Devolve o motivo da recusa, ou vazio se deu certo.
+async function postar(rota, corpo) {
+  try {
+    const r = await fetch(rota, { method:'POST', headers:{ 'X-Modo-Estudo':'1' }, body:JSON.stringify(corpo) });
+    if (!r.ok) return await r.text();
+    await receber(r);
+    return '';
+  } catch { return 'Nada foi alterado: os controles não estão respondendo.'; }
+}
+async function enviar(pedido) {
+  falha(await postar('/acao', pedido));
+  itensDe = ''; atualizar();
+}
+// Toda ação que alivia o bloqueio passa por aqui.
+let aoConfirmar = null;
+function perguntar({ titulo, texto, sim, nao, minutos, acao }) {
+  $('cNao').textContent = nao || 'Não, continuar estudando';
+  $('cTitulo').textContent = titulo;
+  $('cSim').textContent = sim;
+  $('cMinutos').hidden = !minutos;
+  const escrever = () => $('cTexto').textContent = texto(+document.querySelector('[name=min]:checked').value);
+  document.querySelectorAll('[name=min]').forEach(r => r.onchange = escrever);
+  escrever();
+  aoConfirmar = () => acao(+document.querySelector('[name=min]:checked').value);
+  $('confirmar').showModal();
+  $('cNao').focus();
+}
+$('cNao').onclick = () => $('confirmar').close();
+$('cSim').onclick = () => { $('confirmar').close(); aoConfirmar(); };
+
+$('pausar').onclick = () => perguntar({
+  titulo:'Você vai pausar se continuar. Tem certeza?', sim:'Sim, pausar', minutos:true,
+  texto: m => {
+    const n = agora(), k = lerControle(n), fim = +sessao(new Date(n - k.atraso)).fim + k.atraso;
+    return `Tudo fica liberado por ${m === 60 ? '1 hora' : m + ' minutos'}. O fim da sessão passa de ${hora(new Date(fim))} para ${hora(new Date(fim + m*MIN))}.`;
+  },
+  acao: minutos => enviar({ acao:'pausar', minutos })
+});
+$('cancelar').onclick = () => perguntar({
+  titulo:'Você vai cancelar a sessão de hoje. Tem certeza?', sim:'Sim, cancelar sessão',
+  texto: () => {
+    const q = sequencia(agora());
+    return 'Os bloqueios de hoje são desligados e a sessão não conta como feita.' + (q ? ` Sua sequência de ${q} ${q === 1 ? 'sessão' : 'sessões'} será perdida.` : '') + ' Se só precisa de um tempo, pausar resolve.';
+  },
+  acao: () => enviar({ acao:'cancelar' })
+});
+$('retomar').onclick = () => enviar({ acao:'retomar' });
+$('reativar').onclick = () => enviar({ acao:'reativar' });
+// Trava a chave até a resposta; se for recusada, atualizar() a devolve ao que vale.
+const chaveEfeitos = $('efeitos').firstElementChild;
+chaveEfeitos.onchange = async () => {
+  chaveEfeitos.disabled = true;
+  const erro = await postar('/acao', { acao:'efeitos', ligado:chaveEfeitos.checked });
+  chaveEfeitos.disabled = false; falha(erro); atualizar(); chaveEfeitos.focus();
+};
+
+// Começar uma sessão fora do horário.
+function textoAgora() {
+  const n = agora(), blocos = +$('agBlocos').value, hoje = sessao(n);
+  const fim = new Date(+n + (blocos * (C.minutosFoco + C.minutosPausa) - C.minutosPausa) * MIN);
+  const troca = hoje && hoje.inicio > n ? ` Ela substitui a sessão de hoje às ${hora(hoje.inicio)}.` : '';
+  $('agTexto').textContent = `Vai até ${hora(fim)}. Os programas bloqueados fecham na hora, sem salvar.${troca}`;
+}
+$('iniciar').onclick = () => {
+  $('agMateria').replaceChildren(...Object.entries(C.materias).map(([id, m]) => new Option(m.nome, id)));
+  $('agPlano').value = planoDoDia();
+  textoAgora(); $('agoraDlg').showModal();
+};
+$('agBlocos').onchange = textoAgora;
+$('agNao').onclick = () => $('agoraDlg').close();
+$('agSim').onclick = () => {
+  $('agoraDlg').close();
+  enviar({ acao:'iniciar', blocos:Array(+$('agBlocos').value).fill($('agMateria').value), plano:$('agPlano').value });
+};
+
+// ---------- Configurações ----------
+const NOMES = { segunda:'Segunda', terca:'Terça', quarta:'Quarta', quinta:'Quinta', sexta:'Sexta', sabado:'Sábado', domingo:'Domingo' };
+let R = null;   // rascunho: nada vale até salvar
+const novoId = p => p + Date.now().toString(36) + Math.floor(Math.random() * 1000);
+const linhas = t => [...new Set(t.split('\n').map(x => x.trim()).filter(Boolean))];
+const limparSite = s => s.toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/[\/?#:].*$/, '').replace(/^www\./, '');
+
+function abrirAjustes() {
+  R = { privacidade:C.privacidade ? { ...C.privacidade } : null, foco:C.minutosFoco, pausa:C.minutosPausa, aviso:C.minutosAviso, dias:{},
+    materias:Object.entries(C.materias).map(([id, m]) => ({ id, nome:m.nome, link:m.link || '' })),
+    bloqueios:C.bloqueios.map(b => ({ ...b, sites:[...new Set(b.sites.map(limparSite))].join('\n'), programas:b.programas.join('\n') })),
+    folgas:[...C.folgas], espectro:{ ativo:true, canto:'direito', tamanho:3, som:true, efeitos:true, voz:'abismo', ...C.espectro, volumes:{ geral:100, voz:100, golpe:100, zumbido:50, avanco:100, ...C.espectro?.volumes } } };
+  for (const d in NOMES) {
+    const a = C.agenda[d];
+    R.dias[d] = { ativo:!!a, inicio:a ? a.inicio : '19:00', blocos:a ? [...a.blocos] : [R.materias[0].id] };
+  }
+  erroAjustes('');
+  desenharAjustes();
+  original = JSON.stringify(montarConfig());
+  conferirMudancas();
+  mostrarAjustes(true);
+}
+function mostrarAjustes(sim) {
+  pararPrevia();
+  const trocar = () => {
+    $('ajustes').hidden = !sim;
+    document.body.classList.toggle('config', sim);
+    $('sessao').hidden = document.querySelector('footer').hidden = $('abrirAjustes').hidden = sim;
+    scrollTo(0, 0);
+  };
+  if (document.startViewTransition && !document.hidden) document.startViewTransition(trocar); else trocar();
+}
+// Só oferece salvar quando há o que salvar.
+let original = '';
+function conferirMudancas() {
+  const mudou = JSON.stringify(montarConfig()) !== original;
+  $('salvarAjustes').disabled = !mudou;
+  $('descartar').textContent = mudou ? 'Descartar mudanças' : 'Voltar';
+}
+for (const tipo of ['input', 'change', 'click']) $('ajustes').addEventListener(tipo, () => { if (R) conferirMudancas(); });
+function erroAjustes(t) { $('erroAjustes').textContent = t; $('erroAjustes').hidden = !t; }
+function fimDoDia(d) {
+  const [h, m] = d.inicio.split(':').map(Number), t = h*60 + m + d.blocos.length * (R.foco + R.pausa) - R.pausa;
+  return isNaN(t) ? '' : t >= 1440 ? 'passa da meia-noite' : `até ${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;
+}
+function desenharAjustes() { desenharDias(); desenharRitmo(); desenharMaterias(); desenharBloqueios(); desenharFolgas(); desenharEspectro(); $('pNavegador').checked = !!R.privacidade?.navegador; }
+// Toca com os volumes da tela, mesmo antes de salvar. Cada clique traz a próxima frase; ao trocar de voz, repete a mesma, para comparar.
+let previa = null, previaDe = '', frase = -1, vozOuvida = '';
+function volumeDaPrevia() {
+  if (!previa || !R) return;
+  const v = R.espectro.volumes, ganho = n => (n / 100) ** 1.5;
+  previa.volume = Math.min(1, ganho(v.geral) * ganho(v[previaDe]) * (previaDe === 'zumbido' ? .62 : 1));
+}
+function pararPrevia() { previa?.pause(); previa = null; }
+function ouvirEspectro(qual) {
+  pararPrevia();
+  if (qual === 'voz') { if (R.espectro.voz === vozOuvida || frase < 0) frase = (frase + 1) % 4; vozOuvida = R.espectro.voz; }
+  const falas = ['voz', 'resmungo1', 'resmungo2', 'resmungo3'];
+  const arquivo = { golpe:'espada', zumbido:'descanso', avanco:'transicao' }[qual] || `${R.espectro.voz}-${falas[frase]}`;
+  previa = new Audio(`/som/${arquivo}.wav`); previaDe = qual; volumeDaPrevia();
+  previa.play().catch(() => erroAjustes('Não consegui tocar este som.'));
+}
+function desenharEspectro() {
+  const x = R.espectro;
+  const escolha = (id, nome, itens, chave, ler) => {
+    const s = el('select', { id, disabled:!x.ativo, onchange() { x[chave] = ler(this.value); } }, ...itens.map(([v, t]) => new Option(t, v)));
+    s.value = x[chave];
+    return el('div', { className:'linha' }, el('label', { htmlFor:id, textContent:nome }), s);
+  };
+  // Sem os efeitos, sobram a voz e o volume geral.
+  const mudo = !x.ativo || !x.som, calado = qual => mudo || !x.efeitos && ['golpe', 'zumbido', 'avanco'].includes(qual);
+  const ouvir = (qual, nome) => el('button', { textContent:'Ouvir', disabled:calado(qual), ariaLabel:`Ouvir ${nome}`, onclick() { ouvirEspectro(qual); } });
+  const volume = (chave, nome) => {
+    const n = el('small', { textContent:x.volumes[chave] + '%' });
+    return el('div', { className:'linha' }, el('label', { htmlFor:'v-' + chave, textContent:nome }),
+      el('input', { type:'range', id:'v-' + chave, min:0, max:100, step:5, value:x.volumes[chave], disabled:calado(chave), oninput() { x.volumes[chave] = Number(this.value); n.textContent = this.value + '%'; volumeDaPrevia(); } }),
+      n, ...(chave === 'geral' ? [] : [ouvir(chave, nome)]));
+  };
+  const voz = escolha('x-voz', 'Voz', [['abismo', 'Abismo'], ['carrasco', 'Carrasco']], 'voz', String); voz.append(ouvir('voz', 'a voz'));
+  $('aEspectro').replaceChildren(
+    el('div', { className:'linha' }, el('label', {}, el('input', { type:'checkbox', checked:x.ativo, onchange() { x.ativo = this.checked; desenharEspectro(); } }), 'Mostrar'),
+      el('label', {}, el('input', { type:'checkbox', checked:x.som, disabled:!x.ativo, onchange() { x.som = this.checked; desenharEspectro(); } }), 'Sons e voz'),
+      el('label', {}, el('input', { type:'checkbox', checked:x.efeitos, disabled:mudo, onchange() { x.efeitos = this.checked; desenharEspectro(); } }), 'Efeitos')),
+    escolha('x-canto', 'Canto', [['direito', 'Direito'], ['esquerdo', 'Esquerdo']], 'canto', String),
+    escolha('x-tamanho', 'Tamanho', [[2, 'Pequeno'], [3, 'Médio'], [4, 'Grande']], 'tamanho', Number),
+    voz, volume('geral', 'Volume geral'), volume('voz', 'Falas'), volume('golpe', 'Golpe'), volume('zumbido', 'Zumbido'), volume('avanco', 'Avanço'));
+}
+function desenharDias() {
+  $('aDias').replaceChildren(...Object.entries(NOMES).map(([id, nome]) => {
+    const d = R.dias[id], fim = el('small', { textContent:fimDoDia(d) });
+    const marca = el('input', { type:'checkbox', checked:d.ativo, onchange() { d.ativo = this.checked; desenharDias(); } });
+    const linha = el('div', { className:'linha', role:'group', ariaLabel:nome }, el('label', {}, marca, nome));
+    if (!d.ativo) return linha;
+    const inicio = el('input', { type:'time', value:d.inicio, oninput() { d.inicio = this.value; fim.textContent = fimDoDia(d); } });
+    inicio.setAttribute('aria-label', `Início de ${nome}`);
+    linha.append(inicio, fim, ...d.blocos.map((b, i) => {
+      const s = el('select', { onchange() { d.blocos[i] = this.value; } }, ...R.materias.map(m => new Option(m.nome || 'Sem nome', m.id)));
+      s.value = b; s.setAttribute('aria-label', `Bloco ${i + 1} de ${nome}`);
+      return s;
+    }));
+    if (d.blocos.length < 8) linha.append(el('button', { className:'sinalzinho', textContent:'+', title:'Mais um bloco', ariaLabel:`Mais um bloco em ${nome}`, onclick() { d.blocos.push(d.blocos[d.blocos.length - 1]); desenharDias(); } }));
+    if (d.blocos.length > 1) linha.append(el('button', { className:'sinalzinho', textContent:'\u2212', title:'Tirar um bloco', ariaLabel:`Tirar um bloco de ${nome}`, onclick() { d.blocos.pop(); desenharDias(); } }));
+    return linha;
+  }));
+}
+function desenharRitmo() {
+  $('aRitmo').replaceChildren(...[['foco','Foco',5,180,'minutos por bloco'],['pausa','Intervalo',1,60,'minutos entre blocos'],['aviso','Aviso',1,60,'minutos antes de começar']].map(([k, nome, min, max, sufixo]) => {
+    const campo = el('input', { type:'number', id:'r-' + k, min, max, value:R[k], oninput() { R[k] = Math.round(+this.value); desenharDias(); } });
+    return el('div', { className:'linha' }, el('label', { htmlFor:'r-' + k, textContent:nome }), campo, el('small', { textContent:sufixo }));
+  }));
+}
+function desenharMaterias() {
+  $('aMaterias').replaceChildren(...R.materias.map((m, i) => {
+    const nome = el('input', { type:'text', value:m.nome, maxLength:60, placeholder:'Nome', oninput() { m.nome = this.value; desenharDias(); } });
+    const link = el('input', { type:'text', value:m.link, placeholder:'Link da aula (opcional)', oninput() { m.link = this.value.trim(); } });
+    nome.setAttribute('aria-label', 'Nome da matéria'); link.setAttribute('aria-label', `Link de ${m.nome || 'matéria'}`);
+    const linha = el('div', { className:'linha' }, nome, link);
+    if (R.materias.length > 1) linha.append(el('button', { textContent:'Remover', onclick() {
+      R.materias.splice(i, 1);
+      for (const d of Object.values(R.dias)) d.blocos = d.blocos.map(b => b === m.id ? R.materias[0].id : b);
+      desenharMaterias(); desenharDias();
+    } }));
+    return linha;
+  }));
+}
+$('maisMateria').onclick = () => { R.materias.push({ id:novoId('m'), nome:'', link:'' }); desenharMaterias(); desenharDias(); $('aMaterias').lastChild.querySelector('input').focus(); };
+
+function desenharBloqueios() {
+  $('aBloqueios').replaceChildren(...R.bloqueios.map((b, i) => {
+    const nome = el('input', { type:'text', value:b.nome, maxLength:60, placeholder:'Nome', oninput() { b.nome = this.value; } });
+    nome.setAttribute('aria-label', 'Nome do bloqueio');
+    const sites = el('textarea', { value:b.sites, placeholder:'exemplo.com', spellcheck:false, oninput() { b.sites = this.value; } });
+    const programas = el('textarea', { value:b.programas, spellcheck:false, oninput() { b.programas = this.value; } });
+    // Recolhido mostra só o resumo; abre para editar.
+    const quantos = (t, um, varios) => { const n = linhas(t).length; return n ? `${n} ${n === 1 ? um : varios}` : ''; };
+    const resumir = () => [quantos(b.sites, 'site', 'sites'), quantos(b.programas, 'programa', 'programas')].filter(Boolean).join(' e ') + (b.liberadoNaPausa ? ', livre no intervalo' : '');
+    const titulo = el('span', { textContent:b.nome || 'Novo bloqueio' }), detalhe = el('small', { textContent:resumir() });
+    return el('details', { className:'bloqueio', open:!!b.aberto, ontoggle() { b.aberto = this.open; titulo.textContent = b.nome || 'Novo bloqueio'; detalhe.textContent = resumir(); } },
+      el('summary', {}, titulo, detalhe),
+      el('div', { className:'linha' }, nome,
+        el('label', {}, el('input', { type:'checkbox', checked:b.liberadoNaPausa, onchange() { b.liberadoNaPausa = this.checked; } }), 'Livre no intervalo'),
+        el('button', { textContent:'Remover', onclick() { R.bloqueios.splice(i, 1); desenharBloqueios(); } })),
+      el('div', { className:'duas' }, el('label', {}, 'Sites, um por linha', sites), el('label', {}, 'Programas, um por linha', programas)));
+  }));
+}
+$('maisBloqueio').onclick = () => { R.bloqueios.push({ id:novoId('b'), nome:'', liberadoNaPausa:false, sites:'', programas:'', aberto:true }); desenharBloqueios(); $('aBloqueios').lastChild.querySelector('input').focus(); };
+// ---------- Escolher o que bloquear ----------
+const TIPOS = { jogos:'Jogos', redes:'Redes sociais', videos:'Vídeo e música', mensagens:'Mensagens' };
+// Apps em que uma informação delicada pode estar aberta: o bloqueio só fecha, mas você decide sabendo disso.
+const DELICADOS = [
+  [/whats|telegram|signal|discord|messenger|slack|teams|skype|zoom|\bmeet\b|viber|wechat/i, 'conversas particulares'],
+  [/banco|\bbank|nubank|ita[uú]|bradesco|santander|\bcaixa\b|\binter\b|c6|picpay|mercado ?pago|paypal|wallet|carteira|binance|corretora|quicken/i, 'dados financeiros'],
+  [/1password|bitwarden|keepass|lastpass|dashlane|authenticator|autenticador|proton ?pass|senhas|password/i, 'senhas'],
+  [/outlook|thunderbird|e-?mail|\bmail\b|gmail/i, 'e-mails'],
+  [/sa[uú]de|health|\bsus\b|m[eé]dic|cl[ií]nic|terapia|consulta/i, 'dados de saúde'],
+  [/gov\.br|irpf|receita federal|e-?cac|certificado|e-?t[ií]tulo/i, 'documentos do governo'],
+  [/chrome|edge|firefox|brave|opera|vivaldi|navegador|browser/i, 'abas e formulários não enviados'],
+  [/\bword\b|excel|powerpoint|onenote|notion|obsidian|bloco de notas|notepad|\bdocs\b/i, 'documentos não salvos']
+];
+const delicado = (nome, programas) => (DELICADOS.find(([r]) => r.test(nome) || programas.some(p => r.test(p))) || [])[1] || '';
+const comWww = s => s.split('.').length === 2 ? [s, 'www.' + s] : [s];
+let catalogo = null, apps = [], marcados = new Set(), verTodos = false, procurou = false;
+
+$('escolherApps').onclick = async () => {
+  try { catalogo = catalogo || await (await fetch('/catalogo')).json(); } catch { return erroAjustes('Não consegui abrir a lista de apps.'); }
+  marcados = new Set(); verTodos = procurou = false; $('apBusca').value = '';
+  $('apPergunta').hidden = false; $('apEscolha').hidden = true; $('apProcurar').disabled = false; $('apProcurar').textContent = 'Procurar';
+  $('appsDlg').showModal();
+};
+$('apSem').onclick = () => mostrarApps([]);
+$('apProcurar').onclick = async () => {
+  $('apProcurar').disabled = true; $('apProcurar').textContent = 'Procurando…';
+  let achados = [];
+  try {
+    const r = await fetch('/instalados', { headers:{ 'X-Modo-Estudo':'1' } });
+    if (!r.ok) throw 0;
+    achados = await r.json(); procurou = true;
+  } catch { erroAjustes('Não consegui procurar os apps deste PC.'); }
+  if ($('appsDlg').open) mostrarApps(achados);
+};
+function mostrarApps(instalados) {
+  const igual = (a, b) => a.toLowerCase() === b.toLowerCase(), 
+    // Vale o programa ou o site principal: os outros podem ser divididos entre apps.
+    jaTem = a => R.bloqueios.some(b => b.id === a.id || a.programas[0] && linhas(b.programas).some(p => igual(p, a.programas[0])) || a.sites[0] && linhas(b.sites).map(limparSite).includes(a.sites[0]));
+  const usados = new Set();
+  apps = catalogo.map(c => {
+    const nomes = [c.nome, ...(c.tambem || [])];
+    // Pelo nome primeiro; pelo programa só se ele for o principal do app, porque alguns são divididos entre jogos.
+    const meus = instalados.filter(i => nomes.some(n => igual(n, i.nome)) || c.programas[0] && igual(c.programas[0], i.programa));
+    meus.forEach(i => usados.add(i));
+    // O nome do programa neste PC pode ser diferente do que está no catálogo.
+    const programas = [...new Set([...c.programas, ...meus.map(i => i.programa)])];
+    return { chave:'c:' + c.id, id:c.id, nome:c.nome, tipo:c.tipo, instalado:meus.length > 0, programas, sites:c.sites.flatMap(comWww) };
+  }).filter(a => !procurou || a.instalado || a.sites.length);
+  const conhecidos = new Set(apps.filter(a => a.instalado).flatMap(a => a.programas.map(p => p.toLowerCase())));
+  for (const i of instalados) if (!usados.has(i) && !conhecidos.has(i.programa.toLowerCase())) apps.push({ chave:`i:${i.nome}|${i.programa}`, nome:i.nome, tipo:'', instalado:true, programas:[i.programa], sites:[] });
+  for (const a of apps) a.ja = jaTem(a);
+  $('apPergunta').hidden = true; $('apEscolha').hidden = false;
+  desenharApps(); $('apBusca').focus();
+}
+function desenharApps() {
+  const busca = $('apBusca').value.trim().toLowerCase(), outros = apps.filter(a => !a.tipo);
+  const serve = a => !busca || a.nome.toLowerCase().includes(busca);
+  const linha = a => {
+    const c = el('input', { type:'checkbox', checked:a.ja || marcados.has(a.chave), disabled:a.ja, onchange() {
+      if (!this.checked) { marcados.delete(a.chave); return contarApps(); }
+      const risco = delicado(a.nome, a.programas), marcar = () => { marcados.add(a.chave); this.checked = true; contarApps(); };
+      if (!risco) return marcar();
+      this.checked = false;
+      perguntar({ titulo:`${a.nome} pode ter ${risco}. Bloquear mesmo assim?`, sim:'Sim, bloquear', nao:'Não, voltar', acao:marcar,
+        texto:() => 'O Modo Estudo não abre nem lê nada dentro dele. Só fecha o programa durante a sessão, sem salvar o que estiver aberto.' });
+    } });
+    return el('label', { title:a.nome }, c, el('span', { textContent:a.nome }), el('small', { textContent:a.ja ? 'Na lista' : a.tipo && a.instalado ? 'Neste PC' : a.tipo && (procurou || !a.programas.length) ? 'Site' : '' }));
+  };
+  const grupo = (titulo, itens) => itens.length ? [el('h3', { textContent:titulo }), el('div', { className:'grade' }, ...itens.map(linha))] : [];
+  const partes = Object.entries(TIPOS).flatMap(([tipo, titulo]) => grupo(titulo, apps.filter(a => a.tipo === tipo && serve(a)).sort((a, b) => b.instalado - a.instalado)));
+  // Quem busca já quer ver tudo.
+  if (verTodos || busca) partes.push(...grupo('Outros apps deste PC', outros.filter(serve)));
+  $('apLista').replaceChildren(...(partes.length ? partes : [el('p', { textContent:'Nada com esse nome. Volte e use “Adicionar manualmente”.' })]));
+  $('apMais').hidden = !outros.length || !!busca;
+  $('apMais').textContent = verTodos ? 'Mostrar menos' : `Mostrar mais ${outros.length} apps deste PC`;
+  contarApps();
+}
+function contarApps() { $('apSim').disabled = !marcados.size; $('apSim').textContent = marcados.size > 1 ? `Adicionar ${marcados.size}` : 'Adicionar'; }
+$('apBusca').oninput = desenharApps;
+$('apMais').onclick = () => { verTodos = !verTodos; desenharApps(); };
+$('apNao').onclick = () => $('appsDlg').close();
+$('apSim').onclick = () => {
+  for (const a of apps) if (marcados.has(a.chave))
+    R.bloqueios.push({ id:a.id || novoId('b'), nome:a.nome, liberadoNaPausa:false, sites:[...new Set(a.sites.map(limparSite))].join('\n'), programas:a.programas.join('\n') });
+  $('appsDlg').close(); desenharBloqueios(); conferirMudancas();
+};
+// A lista de apps some da memória assim que a janela fecha.
+$('appsDlg').onclose = () => { apps = []; marcados = new Set(); $('apLista').replaceChildren(); };
+
+// ---------- Privacidade ----------
+const escolhaNavegador = sim => ({ navegador:sim, em:chave(agora()) });
+$('pNavegador').onchange = e => { R.privacidade = escolhaNavegador(e.target.checked); };
+async function responderPrivacidade(sim) {
+  const erro = await postar('/config', { ...C, privacidade:escolhaNavegador(sim) });
+  if (erro) return falha(erro);
+  $('privacidadeDlg').close();
+  // Primeira vez: ainda não há nada para bloquear.
+  if (!C.bloqueios.length) { abrirAjustes(); $('escolherApps').click(); }
+}
+$('pSim').onclick = () => responderPrivacidade(true);
+$('pNao').onclick = () => responderPrivacidade(false);
+// Fechada sem resposta, só volta na próxima vez que o app abrir. Até lá, o navegador não é lido.
+let perguntou = false;
+function perguntarPrivacidade() { if (!perguntou && C && !C.privacidade && !document.querySelector('dialog[open]')) { perguntou = true; $('privacidadeDlg').showModal(); } }
+$('baixarDados').onclick = async () => {
+  try {
+    const ler = async r => (await fetch(r)).json();
+    const tudo = { configuracoes:await ler('/config.json'), hoje:await ler('/controle'), dados:await ler('/dados') };
+    const a = el('a', { href:URL.createObjectURL(new Blob([JSON.stringify(tudo, null, 2)], { type:'application/json' })), download:'modo-estudo-meus-dados.json' });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch { erroAjustes('Não consegui juntar seus dados.'); }
+};
+const apagar = tudo => async () => {
+  const erro = await postar('/apagar', { tudo });
+  if (erro) return erroAjustes(erro);
+  if (tudo) localStorage.clear();
+  location.reload();
+};
+$('apagarHistorico').onclick = () => perguntar({ titulo:'Apagar tarefas e histórico?', sim:'Sim, apagar', nao:'Não, voltar', acao:apagar(false),
+  texto:() => 'Tarefas, distrações anotadas, planos, sessões feitas e sua sequência somem para sempre. Horários e bloqueios continuam.' });
+$('apagarTudo').onclick = () => perguntar({ titulo:'Apagar tudo?', sim:'Sim, apagar tudo', nao:'Não, voltar', acao:apagar(true),
+  texto:() => 'Além das tarefas e do histórico, seus horários, matérias e bloqueios voltam ao padrão. Não dá para desfazer.' });
+
+function desenharFolgas() {
+  $('aFolgas').replaceChildren(...R.folgas.map((f, i) => el('div', { className:'linha' },
+    el('span', { textContent:new Date(f + 'T12:00').toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long', year:'numeric' }) }),
+    el('button', { textContent:'Remover', onclick() { R.folgas.splice(i, 1); desenharFolgas(); } }))));
+}
+$('maisFolga').onclick = () => {
+  const v = $('novaFolga').value;
+  if (v && !R.folgas.includes(v)) { R.folgas.push(v); R.folgas.sort(); desenharFolgas(); }
+  $('novaFolga').value = '';
+};
+function montarConfig() {
+  const agenda = {}, materias = {};
+  for (const d in R.dias) if (R.dias[d].ativo) agenda[d] = { inicio:R.dias[d].inicio, blocos:R.dias[d].blocos };
+  for (const m of R.materias) materias[m.id] = { nome:m.nome.trim(), link:m.link };
+  return { minutosFoco:R.foco, minutosPausa:R.pausa, minutosAviso:R.aviso, espectro:R.espectro, agenda, folgas:R.folgas, materias, ...(R.privacidade ? { privacidade:R.privacidade } : {}),
+    bloqueios:R.bloqueios.map(b => ({ id:b.id, nome:b.nome.trim(), liberadoNaPausa:b.liberadoNaPausa,
+      programas:linhas(b.programas).map(p => p.replace(/\.exe$/i, '')), sites:[...new Set(linhas(b.sites).map(limparSite))] })) };
+}
+const emSessao = () => { const n = agora(), k = lerControle(n), e = new Date(n - k.atraso), s = sessao(e); return !!s && !k.cancelada && e >= s.inicio && e < s.fim; };
+$('abrirAjustes').onclick = async () => {
+  if (!C || !dados) return;
+  abrirAjustes();
+};
+$('descartar').onclick = () => mostrarAjustes(false);
+$('salvarAjustes').onclick = () => {
+  const nova = montarConfig();
+  const gravar = async () => {
+    const erro = await postar('/config', nova);
+    erroAjustes(erro);
+    if (!erro) { mostrarAjustes(false); atualizar(); }
+  };
+  const antiga = C, antes = emSessao();
+  C = nova;
+  let depois = false;
+  try { depois = emSessao(); } catch {}
+  C = antiga;
+  if (antes) perguntar({ titulo:'Você vai mudar as configurações no meio da sessão. Tem certeza?', sim:'Sim, salvar', nao:'Não, voltar',
+    texto:() => depois ? 'As mudanças valem em poucos segundos, inclusive nos bloqueios.' : 'Com o novo horário, a sessão atual termina agora e tudo é liberado.', acao:gravar });
+  else if (depois) perguntar({ titulo:'A sessão começa assim que você salvar. Tem certeza?', sim:'Sim, salvar e começar', nao:'Não, voltar',
+    texto:() => 'Pelo novo horário, você já estaria estudando. Os programas bloqueados fecham na hora, sem salvar.', acao:gravar });
+  else gravar();
+};
+
+let itensDe = '';
+function desenharItens(k, fase) {
+  const versao = k.liberados.join() + fase;
+  if (versao === itensDe) return;
+  itensDe = versao;
+  const ativos = C.bloqueios.filter(b => !k.liberados.includes(b.id) && !(fase === 'pausa' && b.liberadoNaPausa)).length;
+  $('resumoBlocos').textContent = ativos === 1 ? '1 bloqueio ativo' : `${ativos} bloqueios ativos`;
+  $('itens').replaceChildren(...C.bloqueios.map(b => {
+    const li = document.createElement('li'), nome = document.createElement('span'), estado = document.createElement('small'), botao = document.createElement('button');
+    const livre = k.liberados.includes(b.id), noIntervalo = !livre && fase === 'pausa' && b.liberadoNaPausa;
+    nome.textContent = b.nome;
+    estado.textContent = 'Livre no intervalo';
+    botao.textContent = livre ? 'Bloquear' : 'Desbloquear';
+    botao.setAttribute('aria-label', `${botao.textContent} ${b.nome}`);
+    botao.onclick = () => livre ? enviar({ acao:'bloquear', item:b.id }) : perguntar({
+      titulo:`Você vai desbloquear ${b.nome}. Tem certeza?`, sim:'Sim, desbloquear',
+      texto: () => `${b.nome} fica liberado até o fim da sessão de hoje. Os outros bloqueios continuam.`,
+      acao: () => enviar({ acao:'desbloquear', item:b.id })
+    });
+    li.className = livre ? 'livre' : '';
+    li.append(nome, noIntervalo ? estado : botao);
+    return li;
+  }));
+}
+
+function arco(classe) {
+  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  for (const [k, v] of Object.entries({ class:classe, cx:200, cy:200, r:188, pathLength:100 })) c.setAttribute(k, v);
+  return c;
+}
+function medir(c, de, tamanho) {
+  c.setAttribute('stroke-dasharray', `${tamanho} ${200 - tamanho}`);
+  c.setAttribute('stroke-dashoffset', -de);
+}
+
+// O atalho global só existe no programa, e só durante a sessão.
+const janela = window.chrome && window.chrome.webview;
+let atalho = false, atalhoPedido = false;
+function pedirAtalho(ligar) {
+  if (!janela || ligar === atalhoPedido) return;
+  atalhoPedido = ligar;
+  if (!ligar) atalho = false;
+  janela.postMessage(ligar ? 'atalho:ligar' : 'atalho:desligar');
+}
+
+let trilhaDe = '', tarefasDe = '';
+function atualizar() {
+  if (!C || !dados) return;
+  // "n" é a hora real; "e" desconta as pausas pedidas e aponta para a agenda original.
+  const n = agora(), k = lerControle(n), e = new Date(n - k.atraso);
+  const hoje = sessao(e), prox = proximaSessao(n);
+  const naSessao = hoje && e >= hoje.inicio && e < hoje.fim;
+  const parte = naSessao && !k.cancelada && hoje.partes.find(p => e >= p.de && e < p.ate);
+  const fechar = !!hoje && e >= hoje.fim && !k.cancelada && !(hoje.chave in dados.sessoes);
+  const canceladaAgora = hoje && e < hoje.fim && k.cancelada;
+  const mostrada = parte || fechar || canceladaAgora ? hoje : prox;
+  // Estudou depois de marcar "Não estudei": a sessão nova pode ser registrada.
+  if (parte && dados.sessoes[hoje.chave] === false) { delete dados.sessoes[hoje.chave]; salvar(); }
+  document.body.dataset.fase = k.pausada ? 'pausa' : parte ? parte.fase : 'fora';
+  $('data').textContent = n.toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' });
+  $('tempo').classList.toggle('texto', !parte);
+
+  $('tempo').classList.remove('longo');
+  if (parte) {
+    const fimParte = k.pausada ? k.pausaAte : parte.ate + k.atraso;
+    const s = Math.ceil((fimParte - n) / 1000);
+    const relogio = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+    const m = C.materias[parte.id];
+    $('rotulo').textContent = `${k.pausada ? 'Pausa' : parte.fase === 'foco' ? 'Foco' : 'Intervalo'} até ${hora(new Date(fimParte))}`;
+    $('materia').textContent = parte.fase === 'foco' && !k.pausada ? m.nome : `Depois: ${m.nome}`;
+    $('tempo').textContent = relogio;
+    $('tempo').classList.toggle('longo', relogio.length > 5);
+    document.title = `${relogio} ${m.nome} - Modo Estudo`;
+    $('abrir').hidden = !m.link || k.pausada || parte.fase === 'pausa';
+    if (m.link) { $('abrir').href = m.link; $('abrir').textContent = 'Abrir aula'; }
+  } else {
+    $('rotulo').textContent = canceladaAgora ? 'Sessão cancelada' : fechar ? 'Sessão encerrada' : 'Próxima sessão';
+    $('materia').textContent = canceladaAgora || fechar ? '' : prox ? C.materias[prox.partes[0].id].nome : 'Nada agendado';
+    $('tempo').textContent = canceladaAgora || fechar ? 'Tudo liberado' : prox ? quando(prox.inicio, n) : '';
+    document.title = 'Modo Estudo';
+    $('abrir').hidden = true;
+  }
+
+  const partes = mostrada ? mostrada.partes : [];
+  const desenho = mostrada ? +mostrada.inicio + '-' + mostrada.fim : 'nada';
+  if (trilhaDe !== desenho) {
+    trilhaDe = desenho;
+    $('trilha').replaceChildren(...partes.flatMap(p => [arco('base'), arco(p.fase + '-arco')]));
+  }
+  // Cada arco do anel é um bloco da sessão, na proporção do tempo que dura.
+  if (partes.length) {
+    const inicio = partes[0].de, total = partes[partes.length - 1].ate - inicio, folga = partes.length > 1 ? 2.2 : 0;
+    partes.forEach((p, i) => {
+      const de = (p.de - inicio) / total * 100 + folga / 2, tamanho = Math.max(.1, (p.ate - p.de) / total * 100 - folga);
+      const feito = Math.min(1, Math.max(0, (e - p.de) / (p.ate - p.de)));
+      const base = $('trilha').children[i * 2], cheio = $('trilha').children[i * 2 + 1];
+      medir(base, de, tamanho);
+      medir(cheio, de, tamanho * feito);
+      cheio.style.display = feito ? '' : 'none';
+    });
+  }
+
+  const dia = chave(n);
+  if (tarefasDe !== dia) { tarefasDe = dia; desenharTarefas(); }
+  // Leitores de tela ouvem só a troca de momento, não cada segundo.
+  const plano = planoDoDia();
+  $('plano').hidden = !hoje || e >= hoje.fim || k.cancelada;
+  if (document.activeElement !== $('plano') && $('plano').value !== plano) $('plano').value = plano;
+  const parada = parte && parte.fase === 'foco' && !k.pausada && dados.paradas[parte.id];
+  $('parada').hidden = !parada;
+  $('parada').textContent = parada ? `Você parou em: ${parada.texto}` : '';
+  desenharParadas(fechar ? hoje.partes.map(p => p.id) : parte && parte.fase === 'pausa' ? [hoje.partes[hoje.partes.indexOf(parte) - 1].id] : [], dia);
+  $('planoFim').hidden = !plano;
+  $('planoTexto').textContent = plano;
+  pedirAtalho(!!parte);
+  desenharDepois();
+  const momento = [$('rotulo').textContent, $('materia').textContent].filter(Boolean).join(', ');
+  if ($('anuncio').textContent !== momento) $('anuncio').textContent = momento;
+  // Ao encerrar, uma coisa de cada vez: as listas voltam depois do registro.
+  $('fechamento').hidden = !fechar;
+  $('listas').hidden = fechar;
+  $('iniciar').hidden = !!parte;
+  $('iniciar').classList.toggle('forte', !canceladaAgora && !fechar);
+  $('pausar').hidden = !parte || k.pausada;
+  $('retomar').hidden = !parte || !k.pausada;
+  $('cancelar').hidden = !hoje || e >= hoje.fim || k.cancelada;
+  $('reativar').hidden = !canceladaAgora;
+  $('blocos').hidden = !parte || k.pausada;
+  $('efeitos').hidden = !parte || !C.espectro?.ativo;
+  if (!chaveEfeitos.disabled) chaveEfeitos.checked = C.espectro?.som !== false && C.espectro?.efeitos !== false;
+  if (parte) desenharItens(k, parte.fase);
+  const q = sequencia(n);
+  $('sequencia').textContent = q ? `${q} ${q === 1 ? 'sessão seguida' : 'sessões seguidas'}` : '';
+  $('sequencia').hidden = !q;
+  $('abrirHistorico').hidden = !diasRegistrados().length;
+  $('proxima').textContent = prox && (parte || fechar || canceladaAgora) ? `Próxima: ${quando(prox.inicio, n)}` : '';
+}
+// A sessão só conta quando você confirma que estudou.
+function registrar(resultado) {
+  dados.sessoes[sessao(agora()).chave] = resultado;
+  $('nota').value = ''; $('planoFeito').checked = false; salvar(); atualizar();
+}
+$('concluir').onclick = () => registrar({ nota:$('nota').value.trim(), plano:planoDoDia(), planoFeito:$('planoFeito').checked });
+$('naoEstudei').onclick = () => registrar(false);
+
+function diasRegistrados() {
+  const dias = Object.keys(dados.sessoes).filter(k => dados.sessoes[k]);
+  for (const t of dados.tarefas) if (t.feitaEm) dias.push(t.feitaEm);
+  return [...new Set(dias)].sort().reverse();
+}
+$('abrirHistorico').onclick = () => {
+  $('registros').replaceChildren(...diasRegistrados().slice(0, 90).map(k => {
+    const feitas = dados.tarefas.filter(t => t.feitaEm === k).map(t => t.texto), { nota, plano, planoFeito } = dados.sessoes[k] || {};
+    const li = el('li', {}, el('time', { dateTime:k, textContent:new Date(k + 'T12:00').toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' }) }));
+    if (plano) li.append(el('p', { textContent:`${planoFeito ? 'Terminou' : 'Planejou'}: ${plano}` }));
+    if (nota) li.append(el('p', { textContent:nota }));
+    if (feitas.length) li.append(el('p', { className:'feitas', textContent:'Concluiu: ' + feitas.join(', ') }));
+    if (!plano && !nota && !feitas.length) li.append(el('p', { className:'feitas', textContent:'Sessão feita, sem anotações' }));
+    return li;
+  }));
+  $('historicoDlg').showModal();
+};
+$('hFechar').onclick = () => $('historicoDlg').close();
+
+$('cheia').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+const nomear = (id, nome) => { $(id).title = nome; $(id).setAttribute('aria-label', nome); };
+document.onfullscreenchange = () => {
+  nomear('cheia', document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia');
+  $('expandir').hidden = !!document.fullscreenElement;
+};
+addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); $('cheia').click(); } });
+
+// Botões da janela: só existem dentro do programa ModoEstudo.exe.
+if (janela) {
+  const pedir = p => () => janela.postMessage(p);
+  $('janela').hidden = false;
+  $('minimizar').onclick = pedir('minimizar');
+  $('expandir').onclick = pedir('expandir');
+  $('fechar').onclick = () => {
+    if (!C || !dados || !emSessao()) { janela.postMessage('fechar'); return; }
+    perguntar({ titulo:'Fechar a janela não encerra a sessão. Fechar mesmo assim?', sim:'Sim, fechar janela',
+      texto:() => 'O tempo e os bloqueios continuam em segundo plano. Para parar, use Pausar ou Cancelar.', acao:pedir('fechar') });
+  };
+  janela.addEventListener('message', e => {
+    if (e.data.startsWith('distracao:')) { anotar(e.data.slice(10)); return; }
+    if (e.data.startsWith('atalho:')) { atalho = e.data === 'atalho:pronto'; return; }
+    const max = e.data === 'maximizada';
+    nomear('expandir', max ? 'Restaurar' : 'Expandir');
+    $('expandirIcone').setAttribute('d', max ? 'M3.5 5.5h7v7h-7zM5.5 5.5v-2h7v7h-2' : 'M3.5 3.5h9v9h-9z');
+  });
+  document.querySelector('header').addEventListener('mousedown', e => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    janela.postMessage(e.detail === 2 ? 'expandir' : 'arrastar');
+  });
+}
+
+// Vigília: 5 s sem mexer em nada durante o foco e a tela se recolhe.
+let ultimoGesto = Date.now(), ultimoPonto = '';
+for (const tipo of ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart']) addEventListener(tipo, e => {
+  // O navegador repete mousemove sem o mouse sair do lugar.
+  if (tipo === 'mousemove') { const p = e.screenX + ',' + e.screenY; if (p === ultimoPonto) return; ultimoPonto = p; }
+  ultimoGesto = Date.now(); document.body.classList.remove('quieto');
+}, { passive:true });
+setInterval(() => {
+  const escrevendo = document.activeElement && document.activeElement.matches('input[type=text], textarea');
+  document.body.classList.toggle('quieto', document.body.dataset.fase === 'foco' && $('ajustes').hidden && !document.querySelector('dialog[open], #sons:popover-open') && !escrevendo && Date.now() - ultimoGesto > 5000);
+}, 500);
+
+// Sons de fundo: tudo é gerado aqui, sem internet nem arquivos. Nenhum tem voz, melodia ou susto.
+const TAXA = 44100;
+const acaso = (a, b) => a + Math.random() * (b - a);
+const branco = () => Math.random() * 2 - 1;
+function rosa() {
+  let a = 0, b = 0, c = 0;
+  return () => { const w = branco(); a = .99765*a + w*.099046; b = .963*b + w*.2965164; c = .57*c + w*1.0526913; return (a + b + c + w*.1848) * .2; };
+}
+function marrom() { let v = 0; return () => (v = (v + .02 * branco()) / 1.02) * 3; }
+// Filtros de um polo: o grave deixa passar abaixo da frequência; o agudo, acima.
+function grave(hz) { const k = 1 - Math.exp(-2 * Math.PI * hz / TAXA); let v = 0; return x => v += k * (x - v); }
+function agudo(hz) { const f = grave(hz); return x => x - f(x); }
+// Preenche o canal e emenda o fim com o começo, para a repetição não ser notada.
+function continuo(canal, gerar) {
+  const n = canal.length, f = TAXA * 2;
+  for (let i = -TAXA; i < 0; i++) gerar(0);   // estabiliza os filtros
+  for (let i = 0; i < n; i++) canal[i] = gerar(i / n);
+  for (let i = 0; i < f; i++) { const k = i / f * Math.PI / 2; canal[i] = canal[i] * Math.sin(k) + gerar(i / n) * Math.cos(k); }
+}
+// Oscilação lenta que fecha o ciclo junto com a repetição (x vai de 0 a 1).
+const onda = (x, voltas, fase = 0) => .5 + .5 * Math.sin(2 * Math.PI * (x * voltas + fase));
+
+const SONS = {
+  chuva: { nome:'Chuva', segundos:40, gerar(canais) {
+    canais.forEach((c, lado) => {
+      const r = rosa(), m = marrom(), a = agudo(500), g = grave(6500);
+      continuo(c, x => g(a(r())) * (.8 + .2 * onda(x, 3, lado * .1)) + m() * .12);
+    });
+    // Gotas próximas, cada uma num ponto entre a esquerda e a direita.
+    const n = canais[0].length;
+    for (let q = 0; q < 40 * 90; q++) {
+      const perto = Math.random() ** 6, inicio = acaso(0, n) | 0, hz = acaso(900, 4200) * (1 - perto * .5), some = acaso(.003, .012) * TAXA, forca = .03 + .16 * perto, pan = Math.random();
+      for (let i = 0; i < some * 6; i++) {
+        const v = Math.sin(2 * Math.PI * hz * i / TAXA) * Math.exp(-i / some) * Math.min(1, i / 30) * forca, k = (inicio + i) % n;
+        canais[0][k] += v * Math.sqrt(1 - pan); canais[1][k] += v * Math.sqrt(pan);
+      }
+    }
+  } },
+  cidade: { nome:'Cidade à noite', segundos:60, gerar(canais) {
+    canais.forEach((c, lado) => {
+      const m = marrom(), g = grave(320), r = rosa(), alto = grave(900);
+      continuo(c, x => g(m()) * (.75 + .25 * onda(x, 4, lado * .15)) + alto(r()) * .1 * (.6 + .4 * onda(x, 7, .4)));
+    });
+    // Carros ao longe: surgem devagar, cruzam de um lado ao outro e somem.
+    const n = canais[0].length, carros = 6;
+    for (let q = 0; q < carros; q++) {
+      const dura = acaso(8, 13) * TAXA | 0, inicio = (q + acaso(0, .5)) / carros * n | 0, sentido = Math.random() < .5, forca = acaso(.25, .5);
+      const r = rosa(), g = grave(acaso(500, 900)), a = agudo(90);
+      for (let i = 0; i < dura; i++) {
+        const x = i / dura, v = a(g(r())) * Math.sin(Math.PI * x) ** 3 * forca, pan = .15 + .7 * (sentido ? x : 1 - x), k = (inicio + i) % n;
+        canais[0][k] += v * Math.sqrt(1 - pan); canais[1][k] += v * Math.sqrt(pan);
+      }
+    }
+  } },
+  mar: { nome:'Ondas do mar', segundos:66, gerar(canais) {
+    canais.forEach((c, lado) => {
+      const m = marrom(), r = rosa(), g = grave(700), espuma = agudo(900), teto = grave(5000);
+      continuo(c, x => {
+        // Seis ondas por volta, com alturas diferentes; a espuma só aparece na crista.
+        const o = onda(x + .006 * Math.sin(2 * Math.PI * x * 2), 6, lado * .03) ** 2 * (.7 + .3 * onda(x, 2, .3)), p = r();
+        return m() * .35 + g(p) * (.2 + .8 * o) + teto(espuma(p)) * o * o * .8;
+      });
+    });
+  } },
+  rosa: { nome:'Ruído rosa', segundos:30, gerar(canais) { canais.forEach(c => continuo(c, rosa())); } },
+  marrom: { nome:'Ruído marrom', segundos:30, gerar(canais) { canais.forEach(c => continuo(c, marrom())); } },
+  grave: { nome:'Ruído grave', segundos:30, rms:.17, gerar(canais) {
+    canais.forEach(c => { const m = marrom(), g = grave(140), h = grave(140), a = agudo(30); continuo(c, () => a(h(g(m())))); });
+  } }
+};
+// Todos saem com volume parecido, para trocar de som sem levar susto.
+function nivelar(canais, alvo) {
+  let soma = 0, pico = 0;
+  for (const c of canais) for (const v of c) { soma += v * v; pico = Math.max(pico, Math.abs(v)); }
+  const k = Math.min(alvo / Math.sqrt(soma / canais.length / canais[0].length), .95 / pico);
+  for (const c of canais) for (let i = 0; i < c.length; i++) c[i] *= k;
+}
+
+let audio, volumeGeral, tocando = null, preparo;
+const ganhoDe = v => (v / 100) ** 1.5;
+function calar() {
+  if (!tocando) return;
+  const { fonte, ganho } = tocando;
+  ganho.gain.setTargetAtTime(0, audio.currentTime, .25); fonte.stop(audio.currentTime + 1.5);
+  tocando = null;
+}
+function tocar(id) {
+  if (!audio) {
+    audio = new AudioContext(); volumeGeral = audio.createGain();
+    volumeGeral.gain.value = ganhoDe($('volume').value); volumeGeral.connect(audio.destination);
+  }
+  calar(); clearTimeout(preparo);
+  const s = SONS[id];
+  $('som').classList.toggle('ligado', !!s);
+  nomear('som', s ? 'Som de fundo: ' + s.nome : 'Som de fundo');
+  if (!s) return;
+  audio.resume();
+  // Gerar leva cerca de um segundo: primeiro a tela mostra a escolha.
+  preparo = setTimeout(() => comecar(s), 150);
+}
+function comecar(s) {
+  const b = audio.createBuffer(2, TAXA * s.segundos, TAXA), canais = [b.getChannelData(0), b.getChannelData(1)];
+  s.gerar(canais); nivelar(canais, s.rms || .12);
+  const fonte = audio.createBufferSource(), ganho = audio.createGain();
+  fonte.buffer = b; fonte.loop = true;
+  ganho.gain.value = 0; ganho.gain.setTargetAtTime(1, audio.currentTime, .4);
+  fonte.connect(ganho).connect(volumeGeral); fonte.start();
+  tocando = { fonte, ganho };
+}
+$('listaSons').append(...[['', 'Desligado'], ...Object.entries(SONS).map(([id, s]) => [id, s.nome])].map(([id, nome]) =>
+  el('label', {}, el('input', { type:'radio', name:'som', value:id, checked:!id, onchange() { tocar(id); } }), nome)));
+$('volume').value = localStorage.getItem('volume') || 60;
+$('volume').oninput = e => {
+  localStorage.setItem('volume', e.target.value);
+  if (audio) volumeGeral.gain.setTargetAtTime(ganhoDe(e.target.value), audio.currentTime, .05);
+};
+// Abre o menu logo abaixo do botão.
+$('sons').addEventListener('beforetoggle', () => {
+  $('sons').style.right = Math.max(12, document.documentElement.clientWidth - $('som').getBoundingClientRect().right - 95) + 'px';
+});
+buscar().then(atualizar);
+setInterval(atualizar, 500);
+setInterval(buscar, 3000);
+</script>
+</body>
+</html>

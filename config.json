@@ -1,0 +1,24 @@
+{
+  "minutosFoco": 50,
+  "minutosPausa": 10,
+  "minutosAviso": 10,
+  "espectro": { "ativo": true, "canto": "direito", "tamanho": 3, "som": true, "efeitos": true, "voz": "abismo",
+                "volumes": { "geral": 100, "voz": 100, "golpe": 100, "zumbido": 50, "avanco": 100 } },
+
+  "agenda": {
+    "segunda": { "inicio": "08:00", "blocos": ["materia1", "materia2"] },
+    "terca": { "inicio": "08:00", "blocos": ["materia1", "materia2"] },
+    "quarta": { "inicio": "08:00", "blocos": ["materia1", "materia2"] },
+    "quinta": { "inicio": "08:00", "blocos": ["materia1", "materia2"] },
+    "sexta": { "inicio": "08:00", "blocos": ["materia1", "materia2"] }
+  },
+
+  "folgas": [],
+
+  "materias": {
+    "materia1": { "nome": "Matéria 1", "link": "" },
+    "materia2": { "nome": "Matéria 2", "link": "" }
+  },
+
+  "bloqueios": []
+}
