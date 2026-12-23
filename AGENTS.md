@@ -51,7 +51,7 @@ Dados do usuário: `%ProgramData%\ModoEstudo\` (`config.json`, `controle.json` d
 - Botão esquerdo no Espectro abre o app; direito o afasta por 10 s. Ele desvia de notificações, central e calendário.
 
 ## Documentação
-Toda mudança que a pessoa percebe atualiza [COMO-USAR.md](COMO-USAR.md) no mesmo commit: botão, texto, comportamento, limite ou problema novo. Use os nomes exatos da tela. O README fica curto e aponta para ele. Regra interna vai aqui; dado guardado, em `PRIVACIDADE.md`.
+Toda mudança que a pessoa percebe atualiza [COMO-USAR.md](COMO-USAR.md) no mesmo commit: botão, texto, comportamento, limite ou problema novo. Use os nomes exatos da tela. O README fica curto e aponta para ele; tem inglês primeiro e português depois, e os dois mudam juntos. Regra interna vai aqui; dado guardado, em `PRIVACIDADE.md`.
 
 ## Estilo
 Escuro, minimalista, poucas palavras, sem redundância. O Espectro é um personagem original: não copiar Batman, Star Wars ou outros. Nomes, comentários e textos em português.
