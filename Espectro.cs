@@ -25,11 +25,13 @@ class Espectro : Form
     const int Percebe = 3000, Repete = 60000, EntreResmungos = 10000;
 
     // O que ele diz em cada som, para o balão.
-    const string FraseAtaque = "Go back to work!";
+    const string FraseAtaque = "Go back to work!", FraseVitoria = "Yes! HAHAHA!", FraseVolta = "Back to work. Stay focused, Fella.", FraseAdeus = "Finally, goodbye. HAHAHA...";
+    // A despedida: depois da fala, atravessa a tela até sumir do outro lado.
+    const int Voo = 2000;
     static readonly string[] FrasesResmungo = { "Hmm... This should be blocked.", "Why are you here? Go study.", "Hmm... You are wasting time again." };
 
     // O que o servidor respondeu por último.
-    class Situacao { public string Pose = "", Ataque = ""; public bool Direita = true; public int Tamanho = 3; public bool Som = true, Efeitos = true; public string Voz = "abismo"; public Dictionary<string, object> Volumes; public double Volume(string de) { return global::Som.Ganho(Convert.ToInt32(Volumes["geral"])) * global::Som.Ganho(Convert.ToInt32(Volumes[de])); } public string[] Sites = new string[0], Programas = new string[0]; public Item[] Livres = new Item[0]; }
+    class Situacao { public string Pose = "", Ataque = "", Festa = "", Volta = ""; public bool Direita = true; public int Tamanho = 3; public bool Som = true, Efeitos = true; public string Voz = "abismo"; public Dictionary<string, object> Volumes; public double Volume(string de) { return global::Som.Ganho(Convert.ToInt32(Volumes["geral"])) * global::Som.Ganho(Convert.ToInt32(Volumes[de])); } public string[] Sites = new string[0], Programas = new string[0]; public Item[] Livres = new Item[0]; }
 
     readonly string endereco;
     readonly Desenho desenho = new Desenho();
@@ -45,7 +47,11 @@ class Espectro : Form
     readonly Balao balao = new Balao();
     readonly Dictionary<string, long> resmungou = new Dictionary<string, long>();
     volatile Situacao situacao;
-    volatile bool acabou;
+    volatile bool acabou, foi;
+    readonly EventWaitHandle encerrar;
+    string festaVista, voltaVista;
+    bool festejar, voltar, voando;
+    long festaAte = -1, voltaAte = -1, adeusDesde = -1, falaAdeus;
 
     string poseVista = "", ataqueVisto, proibidoVisto = "";
     long poseDesde, pazDesde = -1, ataqueDesde = -1, ataqueFim = -100000, quadroVisto = -1, olhou = -1000, afastadoEm, antes;
@@ -75,6 +81,9 @@ class Espectro : Form
         relogio.Tick += delegate { Passo(); };
         Load += delegate { relogio.Start(); balao.Show(); };
         new Thread(Consultar) { IsBackground = true }.Start();
+        // O app foi encerrado por completo: sai sem despedida.
+        encerrar = Encerramento.Sinal(porta);
+        ThreadPool.RegisterWaitForSingleObject(encerrar, delegate { foi = acabou = true; }, null, -1, true);
     }
 
     protected override bool ShowWithoutActivation { get { return true; } }
@@ -106,7 +115,7 @@ class Espectro : Form
                 string texto;
                 using (var web = new WebClient { Encoding = Encoding.UTF8, Proxy = null }) texto = web.DownloadString(endereco);
                 var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(texto);
-                situacao = new Situacao { Pose = Convert.ToString(d["pose"]), Ataque = Convert.ToString(d["ataque"]), Direita = Convert.ToString(d["canto"]) != "esquerdo", Tamanho = Convert.ToInt32(d["tamanho"]), Som = !false.Equals(d["som"]), Efeitos = !false.Equals(d["efeitos"]), Volumes = (Dictionary<string, object>)d["volumes"], Voz = Convert.ToString(d["voz"]), Sites = Lista(d["sites"]), Programas = Lista(d["programas"]), Livres = Itens(d["livres"]) };
+                situacao = new Situacao { Pose = Convert.ToString(d["pose"]), Ataque = Convert.ToString(d["ataque"]), Festa = Convert.ToString(d["festa"]), Volta = Convert.ToString(d["volta"]), Direita = Convert.ToString(d["canto"]) != "esquerdo", Tamanho = Convert.ToInt32(d["tamanho"]), Som = !false.Equals(d["som"]), Efeitos = !false.Equals(d["efeitos"]), Volumes = (Dictionary<string, object>)d["volumes"], Voz = Convert.ToString(d["voz"]), Sites = Lista(d["sites"]), Programas = Lista(d["programas"]), Livres = Itens(d["livres"]) };
                 uso.Navegador = true.Equals(d["navegador"]); uso.Livres = situacao.Livres; uso.Proibidos = Itens(d["proibidos"]);
                 falhas = 0;
                 if (situacao.Pose == "") { acabou = true; return; }
@@ -125,7 +134,7 @@ class Espectro : Form
         comSom = s != null && s.Som; comEfeitos = s != null && s.Efeitos;
         // Entra e sai aos poucos. Oculto, ele só cuida dos sites bloqueados.
         bool oculto = s != null && s.Pose == "oculto", sumido = opacidade == 0;
-        opacidade = Math.Max(0, Math.Min(1, opacidade + (n - antes) / (acabou || s == null || oculto ? -500.0 : 900.0)));
+        opacidade = Math.Max(0, Math.Min(1, opacidade + (n - antes) / (acabou && (adeusDesde < 0 || foi) || s == null || oculto ? -500.0 : 900.0)));
         if (acabou && opacidade == 0) { Close(); return; }
         if (s == null || oculto && sumido) { som.Forca = 0; balao.Falar("", Point.Empty, 1, Rectangle.Empty, Rectangle.Empty, true, 0, n - antes); antes = n; return; }
 
@@ -135,13 +144,14 @@ class Espectro : Form
         VerRegistro(s, n);
         if (a >= 0) Soar(s, a);
         VerUso(s, n);
+        Celebrar(s, n, a, oculto);
 
-        string pose = a >= 0 ? "ataque" : resmungoAte >= 0 ? "resmungo" : s.Pose == "" || oculto ? poseVista : s.Pose;
+        string pose = a >= 0 ? "ataque" : festaAte >= 0 || adeusDesde >= 0 ? "vitoria" : voltaAte >= 0 || resmungoAte >= 0 ? "resmungo" : s.Pose == "" || s.Pose == "adeus" || oculto ? poseVista : s.Pose;
         if (pose != poseVista) { poseVista = pose; poseDesde = n; quadroVisto = -1; }
 
         int menor = Math.Max(1, (int)Math.Round(s.Tamanho * DeviceDpi / 96.0)), escala = menor, lado = Desenho.Lado * menor;
         Point lugar = Posicionar(n, s.Direita, escala, lado);
-        VerMouse(a < 0, menor, s.Direita, n);
+        VerMouse(a < 0 && !voando, menor, s.Direita, n);
         bool golpeando = false;
         if (a >= 0)
         {
@@ -160,17 +170,27 @@ class Espectro : Form
             desenho.Retorno = fim > 0 ? Math.Max(.001, Suave(fim)) : 0;
             golpeando = a >= espada && fim <= 1;
         }
+        double visivel = opacidade;
+        if (voando)
+        {
+            // Recua um pouco, dispara para o lado oposto subindo e se desfaz na borda.
+            double p = Math.Min(1, (n - adeusDesde - falaAdeus) / (double)Voo), x = 1.2 * p * p * p - .2 * p * (1 - p);
+            Rectangle tela = Screen.PrimaryScreen.Bounds;
+            lugar = new Point((int)Math.Round(lugar.X + ((s.Direita ? tela.Left - lado : tela.Right) - lugar.X) * Math.Min(1, x)), (int)Math.Round(lugar.Y - tela.Height * .3 * Suave(p)));
+            visivel *= Math.Min(1, (1 - x) / .12);
+            if (x >= 1) { foi = acabou = true; opacidade = visivel = 0; }
+        }
         // O balão acompanha a cabeça enquanto a frase toca, mesmo com o som desligado.
-        string frase = a >= Fala && a < espada + GolpeNoSom ? FraseAtaque : a < 0 && resmungoAte >= 0 ? FrasesResmungo[resmungo] : "";
+        string frase = a >= Fala && a < espada + GolpeNoSom ? FraseAtaque : a < 0 && adeusDesde >= 0 ? (voando ? "" : FraseAdeus) : a < 0 && festaAte >= 0 ? FraseVitoria : a < 0 && voltaAte >= 0 ? FraseVolta : a < 0 && resmungoAte >= 0 ? FrasesResmungo[resmungo] : "";
         balao.Falar(frase, new Point(lugar.X + (s.Direita ? Desenho.Lado - Cabeca : Cabeca) * escala, lugar.Y + 2 * escala), escala, Screen.PrimaryScreen.WorkingArea, obstaculo, s.Direita, opacidade, n - antes);
-        Zumbir(s, a, n, lugar, oculto);
+        Zumbir(s, pose, a, n, lugar, oculto);
         antes = n;
 
         long quadro = parado && a < 0 ? 12 : (n - poseDesde) / Quadro;
         if (quadro != quadroVisto || golpeando || imagem == null || imagem.Width != lado) { quadroVisto = quadro; pontos = desenho.Quadro(pose, quadro * Quadro); Pintar(pontos, escala, s.Direita); }
-        else if (lugar == ocupado.Location && opacidade == 1) return;
+        else if (lugar == ocupado.Location && visivel == 1) return;
         ocupado = new Rectangle(lugar, imagem.Size);
-        Camada.Mostrar(Handle, imagem, lugar, opacidade);
+        Camada.Mostrar(Handle, imagem, lugar, Math.Max(0, visivel));
     }
 
     static double Suave(double x) { x = Math.Max(0, Math.Min(1, x)); return x * x * (3 - 2 * x); }
@@ -186,7 +206,7 @@ class Espectro : Form
     }
 
     // O sabre nunca fica mudo: descansa num zumbido baixo e reage ao que ele faz e à velocidade com que se move.
-    void Zumbir(Situacao s, long a, long n, Point lugar, bool oculto)
+    void Zumbir(Situacao s, string pose, long a, long n, Point lugar, bool oculto)
     {
         double passou = Math.Max(1, n - antes), dx = lugar.X - ocupado.X, dy = lugar.Y - ocupado.Y;
         double anda = ocupado.IsEmpty ? 0 : Math.Min(1, Math.Sqrt(dx * dx + dy * dy) / passou / 2);
@@ -194,8 +214,8 @@ class Espectro : Form
         double onda = desenho.Brilho * 2 - 1, forca, tom;   // o zumbido respira junto com o brilho
         if (a >= espada && a < espada + 1000) { forca = .1; tom = 1; }   // o som do golpe já traz o zumbido dele
         else if (a >= 0) { forca = .6; tom = 1.12; }
-        else if (resmungoAte >= 0) { forca = .42; tom = 1.05 + .05 * Math.Sin(n / 130.0); }
-        else if (s.Pose == "vitoria") { forca = .55; tom = 1.15 + .04 * Math.Sin(n / 300.0); }
+        else if (voltaAte >= 0 || resmungoAte >= 0) { forca = .42; tom = 1.05 + .05 * Math.Sin(n / 130.0); }
+        else if (pose == "vitoria") { forca = .55; tom = 1.15 + .04 * Math.Sin(n / 300.0); }
         else if (s.Pose == "intervalo") { forca = .12 + .03 * onda; tom = .92; }
         else { forca = (s.Pose == "atento" ? .18 : .22) + .05 * onda + (desenho.Olhando ? .15 : 0); tom = 1 + .02 * onda; }
         som.Forca = s.Efeitos && !oculto ? (float)Math.Min(1, (forca + .3 * corrida) * opacidade * 2.83 * s.Volume("zumbido")) : 0; som.Tom = (float)(tom + .3 * corrida);
@@ -217,11 +237,39 @@ class Espectro : Form
         if (resmungoAte >= 0 && n > resmungoAte) { resmungoAte = -1; resmungoFim = n; }
         string u = uso.Atual;
         if (u != usoVisto) { usoVisto = u; usoDesde = n; }
-        if (u == "" || s.Livres.Length == 0 || ataqueDesde >= 0 || resmungoAte >= 0 || n - usoDesde < Percebe || n - resmungoFim < EntreResmungos || n - ataqueFim < 1500) return;
+        if (u == "" || s.Livres.Length == 0 || ataqueDesde >= 0 || resmungoAte >= 0 || festaAte >= 0 || voltaAte >= 0 || adeusDesde >= 0 || n - usoDesde < Percebe || n - resmungoFim < EntreResmungos || n - ataqueFim < 1500) return;
         long ultimo;
         if (resmungou.TryGetValue(u, out ultimo) && n - ultimo < Repete) return;
         resmungou[u] = n; resmungo = (resmungo + 1) % 3; string fala = s.Voz + "-resmungo" + (resmungo + 1) + ".wav"; resmungoAte = n + Math.Max(3000, som.Duracao(fala));
         if (s.Som) { falando = true; som.Tocar(fala, s.Volume("voz")); }
+    }
+
+    // Um bloco de foco terminou: comemora no canto. O intervalo terminou: chama de volta ao trabalho. A sessão terminou: despede-se e vai embora voando.
+    void Celebrar(Situacao s, long n, long a, bool oculto)
+    {
+        if (s.Festa != festaVista) { festejar = festaVista != null && s.Festa != ""; festaVista = s.Festa; }
+        if (festaAte >= 0 && n > festaAte) festaAte = -1;
+        if (s.Volta != voltaVista) { voltar = voltaVista != null && s.Volta != ""; voltaVista = s.Volta; }
+        if (voltaAte >= 0 && (n > voltaAte || s.Pose != "paz")) voltaAte = -1;
+        if (s.Pose != "intervalo") festejar = false;
+        if (s.Pose != "paz") voltar = false;
+        if (a >= 0 || oculto) return;   // no meio de um ataque, espera ele voltar
+        if (festejar) { festejar = false; resmungoAte = -1; voltaAte = -1; festaAte = n + Dizer(s, "vitoria"); }
+        if (voltar) { voltar = false; festaAte = resmungoAte = -1; voltaAte = n + Dizer(s, "volta"); }
+        if (s.Pose == "adeus" && adeusDesde < 0) { festaAte = resmungoAte = -1; afastado = false; adeusDesde = n; falaAdeus = Dizer(s, "adeus"); }
+        if (adeusDesde < 0 || voando || foi || n - adeusDesde < falaAdeus) return;
+        // Quem desligou as animações do Windows só o vê sumir.
+        if (parado) { foi = acabou = true; return; }
+        voando = true;
+        if (s.Efeitos) { falando = false; som.Tocar("transicao.wav", s.Volume("avanco")); }
+    }
+
+    // Fala e devolve por quanto tempo, com um respiro no fim.
+    int Dizer(Situacao s, string qual)
+    {
+        string fala = s.Voz + "-" + qual + ".wav";
+        if (s.Som) { falando = true; som.Tocar(fala, s.Volume("voz")); }
+        return Math.Max(2500, som.Duracao(fala));
     }
 
     // O registro do bloqueio muda quando ele fecha um programa.

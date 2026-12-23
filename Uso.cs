@@ -29,7 +29,8 @@ class Uso
     AutomationElement barra;
     string tituloLido = "", enderecoLido = "";
     int insistencia;
-    DateTime saiuEm;
+    DateTime saiuEm, esperaAte;
+    IntPtr saiuDe;
 
     // Roda à parte porque um navegador ocupado pode demorar a responder.
     public void Iniciar()
@@ -40,14 +41,19 @@ class Uso
     string Procurar(Item[] livres, Item[] proibidos)
     {
         IntPtr j = GetForegroundWindow();
-        uint id; GetWindowThreadProcessId(j, out id);
+        uint id, idSaida = 0; GetWindowThreadProcessId(j, out id);
+        // Pediu para sair da página e ela não saiu: o navegador está perguntando, porque há algo não enviado.
+        // Não aperta mais nada e dá um minuto para você salvar.
+        if (saiuDe != IntPtr.Zero && (DateTime.Now - saiuEm).TotalMinutes < 1) GetWindowThreadProcessId(saiuDe, out idSaida);
+        if (idSaida != 0 && idSaida == id && (j != saiuDe || !IsWindowEnabled(j))) { esperaAte = DateTime.Now.AddMinutes(1); return ""; }
         string programa; using (var p = Process.GetProcessById((int)id)) programa = p.ProcessName;
         foreach (var l in livres) if (Array.Exists(l.Programas, x => x.Equals(programa, StringComparison.OrdinalIgnoreCase))) return l.Nome;
         if (!Navegador || !Array.Exists(Navegadores, x => x.Equals(programa, StringComparison.OrdinalIgnoreCase))) return "";
 
         var t = new StringBuilder(400); GetWindowText(j, t, 400);
         string titulo = t.ToString(), endereco = Endereco(j, titulo);
-        if (Achar(proibidos, endereco, titulo) != "") { Sair(j); return ""; }
+        if (Achar(proibidos, endereco, titulo) != "") { if (j != saiuDe || DateTime.Now >= esperaAte) Sair(j); return ""; }
+        if (j == saiuDe) { saiuDe = IntPtr.Zero; esperaAte = DateTime.MinValue; }   // saiu mesmo
         return Achar(livres, endereco, titulo);
     }
 
@@ -61,7 +67,7 @@ class Uso
     void Sair(IntPtr j)
     {
         insistencia = (DateTime.Now - saiuEm).TotalSeconds < 3 ? insistencia + 1 : 0;
-        saiuEm = DateTime.Now;
+        saiuEm = DateTime.Now; saiuDe = j;
         if (insistencia == 0) Barradas++;
         bool trocou = false;
         if (barra != null && insistencia < 2)
@@ -127,6 +133,7 @@ class Uso
     }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr j);
     [DllImport("user32.dll")] static extern void keybd_event(byte tecla, byte codigo, uint opcoes, IntPtr extra);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr j, out uint p);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr j, StringBuilder s, int n);

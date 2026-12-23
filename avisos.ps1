@@ -17,11 +17,12 @@ $quietoAte = [datetime]::MinValue
 if (-not $ControlePath) { $ControlePath = $script:ControlePadrao }
 
 # Aviso no centro da tela. O insistente espera você clicar em "Entendi"; com -Plano, pergunta o que você quer terminar.
-function Show-Aviso([string]$Titulo, [string]$Texto, [switch]$Insistente, [switch]$Plano) {
+function Show-Aviso([string]$Titulo, [string]$Texto, [switch]$Insistente, [switch]$Plano, [switch]$Fechar) {
     if ($Silencioso) { return }
     $opcoes = @('--aviso') + @($Titulo, $Texto | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) })
     if ($Insistente) { $opcoes += '--insistente' }
     if ($Plano) { $opcoes += '--plano', $Porta }
+    if ($Fechar) { $opcoes += '--fechar', $Porta }
     Start-Process "$PSScriptRoot\ModoEstudo.exe" -ArgumentList $opcoes
 }
 
@@ -61,20 +62,140 @@ function Get-UltimoFechado {
     $script:ultimoFechado
 }
 
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+namespace ModoEstudo
+{
+    public static class Energia { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
+    // As janelas que você tem abertas: só de que processo são. Título e conteúdo não são lidos.
+    public static class Janelas
+    {
+        delegate bool Cada(IntPtr j, IntPtr x);
+        struct Area { public int E, T, D, B; }
+        static string Classe(IntPtr j) { var s = new StringBuilder(80); GetClassName(j, s, 80); return s.ToString(); }
+        static int Dono(IntPtr j, string classe)
+        {
+            int p; GetWindowThreadProcessId(j, out p);
+            // App da Store: a moldura é do Windows; o app é o dono da janela de dentro.
+            IntPtr dentro = classe == "ApplicationFrameWindow" ? FindWindowEx(j, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null) : IntPtr.Zero;
+            if (dentro != IntPtr.Zero) GetWindowThreadProcessId(dentro, out p);
+            return p;
+        }
+        static bool Aberta(IntPtr j, string classe)
+        {
+            if (!IsWindowVisible(j)) return false;
+            // Em outra área de trabalho virtual ela conta. Só app suspenso da Store não.
+            int oculta; if (DwmGetWindowAttribute(j, 14, out oculta, 4) == 0 && oculta != 0 && (oculta != 2 || classe == "ApplicationFrameWindow" || classe == "Windows.UI.Core.CoreWindow")) return false;
+            Area a; GetWindowRect(j, out a);
+            return IsIconic(j) || a.D - a.E > 50 && a.B - a.T > 50 && (GetWindowLong(j, -20) & 0x20) == 0;
+        }
+        public static int[] Donos()
+        {
+            var d = new HashSet<int>();
+            EnumWindows((j, x) => { string c = Classe(j); if (Aberta(j, c)) d.Add(Dono(j, c)); return true; }, IntPtr.Zero);
+            var r = new int[d.Count]; d.CopyTo(r); return r;
+        }
+        // O mesmo que clicar no X: o programa pergunta o que quiser antes de sair. Com uma pergunta já aberta, não insiste.
+        public static void Fechar(int[] processos)
+        {
+            EnumWindows((j, x) =>
+            {
+                string c = Classe(j);
+                if (Aberta(j, c) && IsWindowEnabled(j) && GetWindow(j, 4) == IntPtr.Zero && Array.IndexOf(processos, Dono(j, c)) >= 0) PostMessage(j, 0x112, (IntPtr)0xF060, IntPtr.Zero);
+                return true;
+            }, IntPtr.Zero);
+        }
+        [DllImport("user32.dll")] static extern bool EnumWindows(Cada c, IntPtr x);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr j);
+        [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr j);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr j);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr j, out Area a);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr j, int i);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr j, uint q);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr j, out int p);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr j, int m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr j, StringBuilder s, int n);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr pai, IntPtr depois, string classe, string titulo);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr j, int a, out int v, int n);
+    }
+}
+'@
+
+# Apps bloqueados que já estavam abertos. Nada é fechado sem o seu sim, e quem fecha é o próprio programa, que pergunta
+# se há algo por salvar. À força, só o que ficou 20 s sem nenhuma janela, como os que se escondem perto do relógio.
+$abertos = @{}
+$abertosEm = [datetime]::MinValue
+$abertosFase = ''
+$pedidoEm = [datetime]::MinValue
+$minhaSessao = (Get-Process -Id $PID).SessionId
+function Get-Processos($Item) { @(Get-Process -Name $Item.programas -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $minhaSessao }) }
+
+function Update-Abertos([string]$Fase, $Controle) {
+    $agora = Get-Date
+    if ($Fase -notin 'foco', 'pausa') { $script:abertos = @{}; $script:abertosFase = $Fase; $script:pedidoEm = [datetime]::MinValue; return }
+    # Na troca de fase olha na hora, para o relógio nem começar.
+    if ($Fase -eq $script:abertosFase -and ($agora - $script:abertosEm).TotalSeconds -lt 2) { return }
+    $script:abertosEm = $agora
+    $script:abertosFase = $Fase
+    $novos = @{}
+    $donos = $null
+    foreach ($item in $config.bloqueios) {
+        if (-not @($item.programas).Count -or @($Controle.liberados) -contains $item.id -or ($Fase -eq 'pausa' -and $item.liberadoNaPausa)) { continue }
+        $processos = Get-Processos $item
+        if (-not $processos) { continue }
+        if ($null -eq $donos) { $donos = [ModoEstudo.Janelas]::Donos() }
+        $visto = $script:abertos[$item.id]
+        if (-not $visto) { $visto = @{ nome = [string]$item.nome; desde = $agora; semJanela = $null; janela = $false } }
+        $visto.janela = [bool]@($processos | Where-Object { $donos -contains $_.Id }).Count
+        if ($visto.janela) { $visto.semJanela = $null }
+        elseif (-not $visto.semJanela) { $visto.semJanela = $agora }
+        elseif (($agora - $visto.semJanela).TotalSeconds -ge 20) { $processos | Stop-Process -Force -ErrorAction SilentlyContinue }
+        $novos[$item.id] = $visto
+    }
+    $script:abertos = $novos
+    $nomes = @(Get-NomesAbertos)
+    # Um respiro para o aviso de foco aparecer primeiro; depois, lembra a cada 3 minutos.
+    if (-not $nomes -or ($agora - $script:pedidoEm).TotalMinutes -lt 3 -or -not @($novos.Values | Where-Object { $_.janela -and ($agora - $_.desde).TotalSeconds -ge 3 })) { return }
+    $script:pedidoEm = $agora
+    $lista = if ($nomes.Count -gt 1) { "$($nomes[0..($nomes.Count - 2)] -join ', ') e $($nomes[-1])" } else { $nomes[0] }
+    Show-Aviso 'Salve antes de fechar' "$lista $(if ($nomes.Count -gt 1) { 'estão abertos' } else { 'está aberto' }) e na sua lista de bloqueios. O foco só começa a contar quando você fechar." -Insistente -Fechar
+}
+# O foco só conta com os apps bloqueados fechados. Enquanto houver um aberto, o relógio fica parado; devolve se está esperando.
+function Update-Espera($Estado, $Controle) {
+    $espera = $Estado.Fase -eq 'foco' -and @(Get-NomesAbertos).Count -gt 0
+    $desde = [long]$Controle.esperandoDesde
+    if ($espera -eq [bool]$desde) { return $espera }
+    $ms = ConvertTo-Ms (Get-Date)
+    if ($espera) {
+        # Bloco que mal começou volta ao início. "Estudar agora" conta desde o minuto cheio, por isso a folga passa de 1 minuto.
+        $inicio = ConvertTo-Ms $Estado.FimFase.AddMinutes(-[int]$config.minutosFoco)
+        $Controle.esperandoDesde = $(if ($ms - $inicio -lt 70000) { [Math]::Min($ms, $inicio) } else { $ms })
+    } else {
+        $Controle.atraso = [long]$Controle.atraso + [Math]::Max(0, $ms - $desde)
+        $Controle.esperandoDesde = [long]0
+    }
+    Save-Json $Controle $ControlePath
+    $espera
+}
+function Get-NomesAbertos { $script:abertos.Values | Where-Object { $_.janela } | ForEach-Object { $_.nome } | Sort-Object }
+
 # O que o Espectro precisa saber: o momento, onde ficar e o que está bloqueado agora.
-$vitoriaAte = [datetime]::MinValue
+$adeusAte = [datetime]::MinValue
+$festa = ''   # muda a cada bloco de foco terminado
+$volta = ''   # muda a cada volta do intervalo para o foco
 function Get-Espectro {
     $agora = Get-Date
     $c = Read-Controle $ControlePath $agora
     $fase = (Get-Estado $config $agora $c).Fase
     $x = $config.espectro
-    $pose = switch ($fase) { 'antes' { 'atento' } 'pausada' { 'atento' } 'foco' { 'paz' } 'pausa' { 'intervalo' } default { if ($agora -lt $vitoriaAte -or ($fase -eq 'fora' -and $anterior -match '^(foco|pausa-)')) { 'vitoria' } else { '' } } }
+    $pose = switch ($fase) { 'antes' { 'atento' } 'pausada' { 'atento' } 'foco' { 'paz' } 'pausa' { 'intervalo' } default { if ($agora -lt $adeusAte -or ($fase -eq 'fora' -and $anterior -match '^(foco|pausa-)')) { 'adeus' } else { '' } } }
     # Desligado nas configurações, ele fica invisível, mas ainda tira você dos sites bloqueados.
     if ($x -and -not $x.ativo) { $pose = if ($fase -in 'foco', 'pausa') { 'oculto' } else { '' } }
     # Sem a sua permissão, ele não olha o endereço nem o título das abas: só os programas.
     $navega = [bool]$config.privacidade.navegador
     $ativos = @(if ($fase -eq 'foco') { $config.bloqueios | Where-Object { @($c.liberados) -notcontains $_.id } })
-    $programas = @($ativos | ForEach-Object { $_.programas } | Select-Object -Unique)
+    # Quem ainda está salvando tem uns minutos sem ser atacado.
+    $programas = @($ativos | Where-Object { -not $abertos[$_.id] -or ($agora - $abertos[$_.id].desde).TotalMinutes -ge 3 } | ForEach-Object { $_.programas } | Select-Object -Unique)
     $sites = @(@(if ($navega) { $ativos }) | ForEach-Object { $_.sites } | ForEach-Object { $_ -replace '^www\.', '' } | Select-Object -Unique)
     $proibidos = @($config.bloqueios | Where-Object { $navega -and $_.sites -and $fase -in 'foco', 'pausa' -and @($c.liberados) -notcontains $_.id -and -not ($fase -eq 'pausa' -and $_.liberadoNaPausa) } | ForEach-Object {
         @{ nome = [string]$_.nome; programas = @(); sites = @($_.sites | ForEach-Object { $_ -replace '^www\.', '' } | Select-Object -Unique) }
@@ -85,7 +206,7 @@ function Get-Espectro {
     })
     $volumes = @{ geral = 100; voz = 100; golpe = 100; zumbido = 50; avanco = 100 }
     if ($x.volumes) { foreach ($v in $x.volumes.PSObject.Properties) { $volumes[$v.Name] = $v.Value } }
-    [pscustomobject]@{ pose = [string]$pose; navegador = $navega; livres = $livres; proibidos = $proibidos; canto = $(if ($x) { $x.canto } else { 'direito' }); tamanho = $(if ($x) { $x.tamanho } else { 3 }); ataque = [string](Get-UltimoFechado); sites = $sites; programas = $programas; som = (-not $x -or $x.som -ne $false); efeitos = (-not $x -or ($x.som -ne $false -and $x.efeitos -ne $false)); volumes = $volumes; voz = $(if ($x.voz) { $x.voz } else { 'abismo' }) }
+    [pscustomobject]@{ pose = [string]$pose; fase = [string]$fase; festa = [string]$festa; volta = [string]$volta; navegador = $navega; livres = $livres; proibidos = $proibidos; canto = $(if ($x) { $x.canto } else { 'direito' }); tamanho = $(if ($x) { $x.tamanho } else { 3 }); ataque = [string](Get-UltimoFechado); sites = $sites; programas = $programas; som = (-not $x -or $x.som -ne $false); efeitos = (-not $x -or ($x.som -ne $false -and $x.efeitos -ne $false)); volumes = $volumes; voz = $(if ($x.voz) { $x.voz } else { 'abismo' }) }
 }
 
 # Abre o Espectro quando há o que mostrar. Ele sai sozinho.
@@ -95,7 +216,34 @@ function Open-Espectro {
     if ($Silencioso -or ((Get-Date) - $script:espectroEm).TotalSeconds -lt 5) { return }
     if ($script:espectro -and -not $script:espectro.HasExited) { return }
     $script:espectroEm = Get-Date
-    if ((Get-Espectro).pose) { $script:espectro = Start-Process "$PSScriptRoot\ModoEstudo.exe" -ArgumentList '--espectro', $Porta -PassThru }
+    # Na despedida ele vai embora: não o chama de volta.
+    if ((Get-Espectro).pose -notin '', 'adeus') { $script:espectro = Start-Process "$PSScriptRoot\ModoEstudo.exe" -ArgumentList '--espectro', $Porta -PassThru }
+}
+
+# O ícone perto do relógio fica enquanto o app estiver no ar.
+$bandejaEm = [datetime]::MinValue
+function Open-Bandeja {
+    if ($Silencioso -or ((Get-Date) - $script:bandejaEm).TotalSeconds -lt 10) { return }
+    $script:bandejaEm = Get-Date
+    $m = $null
+    if ([Threading.Mutex]::TryOpenExisting("ModoEstudo.Bandeja.$Porta", [ref]$m)) { $m.Dispose(); return }
+    Start-Process "$PSScriptRoot\ModoEstudo.exe" -ArgumentList '--bandeja', $Porta
+}
+
+# Quando você entrou no Windows, segundo ele mesmo.
+function Get-Entrada {
+    Add-Type -Namespace ModoEstudo -Name Entrada -MemberDefinition '[DllImport("wtsapi32.dll")] public static extern bool WTSQuerySessionInformationW(System.IntPtr s, int id, int qual, out System.IntPtr dados, out int n); [DllImport("wtsapi32.dll")] public static extern void WTSFreeMemory(System.IntPtr p);'
+    $p = [IntPtr]::Zero; $n = 0
+    if (-not [ModoEstudo.Entrada]::WTSQuerySessionInformationW([IntPtr]::Zero, -1, 24, [ref]$p, [ref]$n)) { return [datetime]::MaxValue }
+    try { [datetime]::FromFileTimeUtc([Runtime.InteropServices.Marshal]::ReadInt64($p, 200)) } finally { [ModoEstudo.Entrada]::WTSFreeMemory($p) }
+}
+
+# Encerra por completo: cancela a sessão em andamento e deixa a marca. Este script sai em seguida.
+function Stop-App {
+    $agora = Get-Date
+    if ((Get-Estado $config $agora (Read-Controle $ControlePath $agora)).Fase -in 'foco', 'pausa', 'pausada') { $null = Invoke-Acao ([pscustomobject]@{ acao = 'cancelar' }) }
+    [IO.File]::WriteAllText((Get-Marca $ControlePath), '')
+    $script:sair = $true
 }
 
 if ($Teste) {
@@ -121,11 +269,24 @@ function Invoke-Acao($Pedido) {
     }
     $fase = (Get-Estado $config $agora $c).Fase
 
+    # "Pode fechar": pede a cada programa que feche. Ele volta a lembrar daqui a pouco se algum continuar aberto.
+    if ($Pedido.acao -eq 'fechar') {
+        $ids = @($config.bloqueios | Where-Object { $abertos[$_.id] -and $abertos[$_.id].janela } | ForEach-Object { Get-Processos $_ } | ForEach-Object { $_.Id })
+        if ($ids) { [ModoEstudo.Janelas]::Fechar([int[]]$ids) }
+        $script:pedidoEm = $agora
+        return ''
+    }
+
     # Soma ao atraso a pausa que terminou ou que este comando está encerrando.
     if ([long]$c.pausadaDesde -and ($Pedido.acao -in 'retomar', 'cancelar' -or $ms -ge [long]$c.pausaAte)) {
         $c.atraso = [long]$c.atraso + [Math]::Min($ms, [long]$c.pausaAte) - [long]$c.pausadaDesde
         $c.pausadaDesde = [long]0
         $c.pausaAte = [long]0
+    }
+    # Pausar ou cancelar encerra a espera; se ainda houver app aberto na volta, ela recomeça.
+    if ([long]$c.esperandoDesde -and $Pedido.acao -in 'pausar', 'cancelar') {
+        $c.atraso = [long]$c.atraso + [Math]::Max(0, $ms - [long]$c.esperandoDesde)
+        $c.esperandoDesde = [long]0
     }
     switch ($Pedido.acao) {
         'pausar' {
@@ -300,7 +461,7 @@ function Invoke-Pedido($Contexto) {
         Send-Resposta $Contexto 200 'application/json' $texto
         return
     }
-    if ($rota -in 'POST /acao', 'POST /config', 'POST /dados', 'POST /apagar') {
+    if ($rota -in 'POST /acao', 'POST /config', 'POST /dados', 'POST /apagar', 'POST /encerrar', 'POST /conferir') {
         # Outro site aberto no navegador não consegue enviar este cabeçalho.
         if ($p.Headers['X-Modo-Estudo'] -ne '1' -or $p.ContentLength64 -lt 1 -or $p.ContentLength64 -gt $(if ($rota -eq 'POST /dados') { 4MB } else { 64KB })) { Send-Resposta $Contexto 403 'text/plain' 'Recusado'; return }
         $texto = (New-Object IO.StreamReader $p.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()
@@ -311,13 +472,32 @@ function Invoke-Pedido($Contexto) {
             Send-Resposta $Contexto 200 'text/plain' ''
             return
         }
+        # Antes de salvar: com estas configurações, haveria sessão agora? Não grava nada.
+        if ($rota -eq 'POST /conferir') {
+            $fase = try { $agora = Get-Date; (Get-Estado ($texto | ConvertFrom-Json) $agora (Read-Controle $ControlePath $agora)).Fase } catch { '' }
+            Send-Resposta $Contexto 200 'application/json' (ConvertTo-Json @{ emSessao = $fase -in 'foco', 'pausa', 'pausada' })
+            return
+        }
+        if ($rota -eq 'POST /encerrar') { Stop-App; Send-Resposta $Contexto 200 'text/plain' ''; return }
         $erro = if ($rota -eq 'POST /acao') { Invoke-Acao ($texto | ConvertFrom-Json) } elseif ($rota -eq 'POST /apagar') { Clear-Dados ([bool]($texto | ConvertFrom-Json).tudo) } else { Set-Config $texto }
         if ($erro) { Send-Resposta $Contexto 400 'text/plain' $erro; return }
     } elseif ($rota -ne 'GET /controle') { Send-Resposta $Contexto 404 'text/plain' 'Não encontrado'; return }
-    Send-Resposta $Contexto 200 'application/json' (Read-Controle $ControlePath (Get-Date) | Select-Object *, @{ n = 'versao'; e = { Get-Versao $ConfigPath } } | ConvertTo-Json -Depth 6)
+    $agora = Get-Date
+    $controle = Read-Controle $ControlePath $agora
+    $resposta = $controle | Select-Object *, @{ n = 'versao'; e = { Get-Versao $ConfigPath } }, abertos, momento
+    $resposta.momento = Get-Momento $config $agora $controle
+    $resposta.abertos = [string[]]@(Get-NomesAbertos)
+    Send-Resposta $Contexto 200 'application/json' ($resposta | ConvertTo-Json -Depth 7 -Compress)
 }
 
-Add-Type -Namespace ModoEstudo -Name Energia -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
+
+# Encerrado por você: fica fora até você abrir o app, que apaga a marca, ou entrar de novo no Windows.
+$marca = Get-Marca $ControlePath
+if (Test-Path $marca) {
+    if ((Get-Item $marca).LastWriteTimeUtc -gt (Get-Entrada)) { exit 0 }
+    Remove-Item $marca
+}
+$sair = $false
 
 $servidor = New-Object Net.HttpListener
 $servidor.Prefixes.Add("http://localhost:$Porta/")
@@ -327,19 +507,22 @@ $espera = $servidor.GetContextAsync()
 
 $anterior = ''
 $avisouVolta = $false
+$esperando = $false
 while ($true) {
     if ($espera.Wait(500)) {
         $contexto = $espera.Result
         $espera = $servidor.GetContextAsync()
         try { Invoke-Pedido $contexto } catch { try { $contexto.Response.Abort() } catch { } }
     }
+    if ($sair) { $servidor.Stop(); break }
+    try { Open-Bandeja } catch { }
 
     try { $controle = Read-Controle $ControlePath (Get-Date) } catch { continue }
     $e = Get-Estado $config (Get-Date) $controle
     $ate = if ($e.FimFase) { $e.FimFase.ToString('HH:mm') } else { '' }
 
     # Mantém PC e tela acordados durante a sessão, inclusive logo depois de sair da suspensão.
-    if ($e.Fase -in 'antes', 'foco', 'pausa') { $null = [ModoEstudo.Energia]::SetThreadExecutionState(3) }
+    if ($e.Fase -in 'antes', 'foco', 'pausa' -and -not [long]$controle.esperandoDesde) { $null = [ModoEstudo.Energia]::SetThreadExecutionState(3) }
 
     if ($e.Fase -ne 'pausada') { $avisouVolta = $false }
     elseif (-not $avisouVolta -and ($e.FimFase - (Get-Date)).TotalSeconds -le 60) {
@@ -347,9 +530,17 @@ while ($true) {
         try { Show-Aviso 'A sessão volta em 1 minuto' 'Os bloqueios voltam junto. Salve o que estiver aberto ou pause de novo.' } catch { }
     }
 
-    # Chegou ao fim sem cancelar: o Espectro comemora antes de sair.
-    if ($e.Fase -eq 'fora' -and $anterior -match '^(foco|pausa-)') { $vitoriaAte = (Get-Date).AddSeconds(12) }
+    # Chegou ao fim sem cancelar: o Espectro se despede e sai. No fim de um bloco, só comemora.
+    if ($e.Fase -eq 'fora' -and $anterior -match '^(foco|pausa-)') { $adeusAte = (Get-Date).AddSeconds(12) }
+    if ($e.Fase -eq 'pausa' -and $anterior -like 'foco-*') { $festa = [string](Get-Date).Ticks }
+    if ($e.Fase -eq 'foco' -and $anterior -like 'pausa-*') { $volta = [string](Get-Date).Ticks }
     try { Open-Espectro } catch { }
+    $esperava = $esperando
+    try { Update-Abertos $e.Fase $controle; $esperando = Update-Espera $e $controle } catch { }
+    # Fechou tudo: agora sim o foco começa, com a hora de fim já corrigida.
+    if ($esperava -and -not $esperando -and $e.Fase -eq 'foco' -and (Get-Date) -gt $quietoAte) {
+        try { Show-Aviso "Foco até $((Get-Estado $config (Get-Date) $controle).FimFase.ToString('HH:mm'))" (Get-Retomada $e.Materia) } catch { }
+    }
 
     $chave = "$($e.Fase)-$($e.Bloco)"
     if ($chave -eq $anterior) { continue }
@@ -363,7 +554,7 @@ while ($true) {
                     Show-Aviso "Estudo às $ate" "Começa com $materia$plano Salve o que está aberto e feche o jogo." -Insistente -Plano:(-not $plano)
                 }
                 'foco'  {
-                    Show-Aviso "Foco até $ate" $materia
+                    if (-not $esperando) { Show-Aviso "Foco até $ate" $materia }
                     if ($anterior -notmatch $emSessao) { Open-Painel -Expandido }
                 }
                 'pausa' { Show-Aviso "Intervalo até $ate" "Depois: $materia" }

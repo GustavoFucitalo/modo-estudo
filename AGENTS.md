@@ -12,10 +12,11 @@ App de Windows que organiza sessões de estudo, bloqueia distrações e tem um p
 | Arquivo | Papel |
 |---|---|
 | `comum.ps1` | Regras de horário e fases, validação da configuração, escrita no `hosts` |
-| `bloqueio.ps1` | Roda como SYSTEM: escreve no `hosts` e fecha programas (vigia de 40 ms em C# embutido) |
+| `bloqueio.ps1` | Roda como SYSTEM: escreve no `hosts` e fecha programas que tentam abrir (vigia de 40 ms em C# embutido) |
 | `avisos.ps1` | Roda na conta do usuário: servidor `http://localhost:8791`, avisos, abre o Espectro |
-| `painel.html` | Toda a interface; repete em JS as regras de fase de `comum.ps1` |
+| `painel.html` | Toda a interface; só mostra o `momento` que o servidor calcula |
 | `ModoEstudo.cs` | Janela do app e escolha do modo: `--aviso`, `--espectro <porta>`, `--sessao`, `--porta`, `--dados` |
+| `Bandeja.cs` | Ícone perto do relógio (`--bandeja <porta>`) e encerramento por completo |
 | `Aviso.cs`, `Captura.cs` | Aviso no centro da tela; anotar distração (Ctrl+Alt+D) |
 | `Espectro.cs` | Movimento, ataque, resmungo, cliques e sons do personagem |
 | `Desenho.cs`, `Balao.cs` | Pixel art 64x64 por código; balão de fala |
@@ -31,11 +32,16 @@ Dados do usuário: `%ProgramData%\ModoEstudo\` (`config.json`, `controle.json` d
 ## Regras de negócio
 - Fases: `fora`, `antes`, `foco`, `pausa` (intervalo), `pausada` (pelo usuário), `cancelada`.
 - O usuário manda: pode pausar, cancelar, desbloquear e mudar tudo, **sempre com uma confirmação antes** do que alivia o bloqueio.
+- **Nunca perder o que não foi salvo.** `bloqueio.ps1` só fecha à força o que nasceu com o bloqueio já valendo. O que já estava aberto fica por conta de `avisos.ps1` (`Update-Abertos`): pede para salvar, espera o "Pode fechar" e manda o mesmo que o clique no X, para o programa perguntar. À força, só o que passou 20 s sem janela nenhuma. No navegador, se a página não sair, espera um minuto antes de tentar de novo.
+- O foco só conta com os apps bloqueados fechados. Com um aberto, `Update-Espera` grava `esperandoDesde` no `controle.json` e o relógio para no início do bloco; a fase continua `foco`, com o bloqueio valendo. Fechar ou desbloquear o app solta o relógio.
+- Foco e intervalo têm qualquer duração a partir de 1 minuto; só não podem passar da meia-noite.
 - Bloqueio vale em `foco` e `pausa`; itens com `liberadoNaPausa` ficam livres no intervalo.
 - Desbloquear vale até o fim da sessão. Sessão nova começa com tudo bloqueado.
 - Nada do app bloqueado deve aparecer na tela. Site bloqueado aberto vai para `about:blank`; sem barra de endereço, a aba fecha.
 - Ataque: só em foco, para programa ou site bloqueado. Sites atacam sempre; programas, com 5 s de carência e 8 s entre ataques.
 - Resmungo: item da lista desbloqueado e em uso, após 3 s e a cada 60 s. Fica no canto.
+- Fechar a janela não encerra o app. "Encerrar", no ícone, sempre confirma, cancela a sessão em andamento e grava a marca `encerrado` ao lado do `controle.json`. Enquanto ela existir e for mais nova que a entrada no Windows, `avisos.ps1` sai e `bloqueio.ps1` não bloqueia. Abrir o app a apaga.
+- Fim de um bloco de foco (foco para intervalo): muda `festa` no `GET /espectro`, e ele comemora no canto. Fim do intervalo (intervalo para foco): muda `volta`, e ele chama de volta ao trabalho; retomar de uma pausa pedida pelo usuário não conta. Fim da sessão: pose `adeus`; ele se despede, atravessa a tela até o lado oposto e sai. Cancelar ou encerrar não tem comemoração.
 - Toda fala tem balão, mesmo com o som desligado. Há duas vozes, `abismo` (padrão) e `carrasco`: fala nova precisa existir nas duas e ter o texto em `Espectro.cs`.
 - O brilho da lâmina pulsa sem parar (`Pulsar`, em `Desenho.cs`), e ela nunca some: é desenhada depois da cabeça e volta à guarda aos poucos.
 - Volumes de 0 a 100 em `espectro.volumes`. O painel toca as prévias por `GET /som/<arquivo>.wav`, que lê de dentro do exe.
@@ -43,6 +49,9 @@ Dados do usuário: `%ProgramData%\ModoEstudo\` (`config.json`, `controle.json` d
 - O sabre nunca fica mudo com os efeitos ligados: zumbe baixo em repouso e reage a cada ação. O impacto da `espada.wav` (400 ms) chega junto com a lâmina; quem mudar um ajusta o outro (`GolpeNoSom`, `Som.Atraso`).
 - Espectro desligado nas configurações fica invisível (`oculto`), mas continua tirando dos sites.
 - Botão esquerdo no Espectro abre o app; direito o afasta por 10 s. Ele desvia de notificações, central e calendário.
+
+## Documentação
+Toda mudança que a pessoa percebe atualiza [COMO-USAR.md](COMO-USAR.md) no mesmo commit: botão, texto, comportamento, limite ou problema novo. Use os nomes exatos da tela. O README fica curto e aponta para ele. Regra interna vai aqui; dado guardado, em `PRIVACIDADE.md`.
 
 ## Estilo
 Escuro, minimalista, poucas palavras, sem redundância. O Espectro é um personagem original: não copiar Batman, Star Wars ou outros. Nomes, comentários e textos em português.
@@ -52,8 +61,9 @@ Escuro, minimalista, poucas palavras, sem redundância. O Espectro é um persona
 - `WebView2`, `UpdateLayeredWindow` e WinForms: `Bounds`/`Location` do Espectro não valem; use `ocupado`.
 - O `hosts` só barra conexões novas. Por isso `Uso.cs` também confere a aba.
 - `config.json` é editável pelo usuário e lido como SYSTEM: tudo passa por `Test-Config`.
-- Mudou regra de fase em `comum.ps1`? Mude também em `painel.html`.
+- Regra de fase só existe em `comum.ps1` (`Get-Sessao`, `Get-Relogio`, `Get-Estado`). O painel recebe tudo em `momento`, no `GET /controle` (`Get-Momento`): a linha do tempo e o relógio. Não calcule fase em JS. Para saber se uma configuração ainda não salva abriria sessão agora, use `POST /conferir`, que não grava nada.
 - Arquivo novo que precise ser instalado entra em `$arquivos` no `Instalar.ps1`; `.cs` novo, no `Compilar.ps1`. Os `.wav` de `sons/` entram sozinhos, mas precisam ser estéreo, 16 bits, 44100 Hz.
+- `conhost --headless` sai na hora se quem chama tiver um console: use `CreateNoWindow`.
 
 ## Compilar e testar
 ```powershell

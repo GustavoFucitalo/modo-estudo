@@ -61,8 +61,9 @@ $script:Protegidos = @('system', 'idle', 'registry', 'smss', 'csrss', 'wininit',
 # arquivo que o usuário pode editar, então nada passa daqui sem ser conferido.
 function Test-Config($C) {
     try {
-        if ([int]$C.minutosFoco -lt 5 -or [int]$C.minutosFoco -gt 180) { return 'O foco deve ter de 5 a 180 minutos.' }
-        if ([int]$C.minutosPausa -lt 1 -or [int]$C.minutosPausa -gt 60) { return 'O intervalo deve ter de 1 a 60 minutos.' }
+        # O tempo é de quem estuda: qualquer minuto inteiro vale. Quem limita é a sessão, que precisa caber no dia.
+        if ($C.minutosFoco -isnot [int] -or $C.minutosFoco -lt 1 -or $C.minutosFoco -gt 1439) { return 'O foco precisa de pelo menos 1 minuto.' }
+        if ($C.minutosPausa -isnot [int] -or $C.minutosPausa -lt 1 -or $C.minutosPausa -gt 1439) { return 'O intervalo precisa de pelo menos 1 minuto.' }
         if ([int]$C.minutosAviso -lt 1 -or [int]$C.minutosAviso -gt 60) { return 'O aviso deve ser de 1 a 60 minutos antes.' }
 
         $x = $C.espectro
@@ -111,12 +112,15 @@ function Test-Config($C) {
     } catch { 'As configurações estão incompletas ou com valores inválidos.' }
 }
 
+# Quantos minutos leva uma sessão: o intervalo fica só entre os blocos.
+function Get-Duracao($C, [int]$Blocos) { $Blocos * ([int]$C.minutosFoco + [int]$C.minutosPausa) - [int]$C.minutosPausa }
+
 function Test-Sessao($C, $Sessao) {
     $blocos = @($Sessao.blocos)
     if ([string]$Sessao.inicio -notmatch '^([01]\d|2[0-3]):[0-5]\d\z') { return 'Há um horário de início inválido.' }
     if ($blocos.Count -lt 1 -or $blocos.Count -gt 8) { return 'Cada sessão deve ter de 1 a 8 blocos.' }
     foreach ($b in $blocos) { if (@($C.materias.PSObject.Properties.Name) -cnotcontains $b) { return 'Há um bloco sem matéria.' } }
-    $minutos = [TimeSpan]::Parse($Sessao.inicio).TotalMinutes + $blocos.Count * ([int]$C.minutosFoco + [int]$C.minutosPausa) - [int]$C.minutosPausa
+    $minutos = [TimeSpan]::Parse($Sessao.inicio).TotalMinutes + (Get-Duracao $C $blocos.Count)
     if ($minutos -ge 1440) { return "A sessão das $($Sessao.inicio) passaria da meia-noite. Comece antes ou use menos blocos." }
     ''
 }
@@ -132,8 +136,11 @@ function New-GatilhosAcordar($Config) {
 function ConvertTo-Ms([datetime]$Data) { ([DateTimeOffset]$Data).ToUnixTimeMilliseconds() }
 
 function New-Controle([datetime]$Agora) {
-    [pscustomobject]@{ data = $Agora.ToString('yyyy-MM-dd'); cancelada = $false; pausadaDesde = [long]0; pausaAte = [long]0; atraso = [long]0; liberados = @(); extra = $null; plano = '' }
+    [pscustomobject]@{ data = $Agora.ToString('yyyy-MM-dd'); cancelada = $false; pausadaDesde = [long]0; pausaAte = [long]0; esperandoDesde = [long]0; atraso = [long]0; liberados = @(); extra = $null; plano = '' }
 }
+
+# Existe enquanto o app está encerrado por completo: segura os avisos e o bloqueio.
+function Get-Marca([string]$Controle) { Join-Path (Split-Path $Controle) 'encerrado' }
 
 function Read-Controle([string]$Caminho, [datetime]$Agora) {
     if (Test-Path $Caminho) {
@@ -141,57 +148,105 @@ function Read-Controle([string]$Caminho, [datetime]$Agora) {
         if ($c.data -eq $Agora.ToString('yyyy-MM-dd')) {
             if (-not $c.PSObject.Properties['extra']) { $c | Add-Member extra $null }
             if (-not $c.PSObject.Properties['plano']) { $c | Add-Member plano '' }
+            if (-not $c.PSObject.Properties['esperandoDesde']) { $c | Add-Member esperandoDesde ([long]0) }
             return $c
         }
     }
     New-Controle $Agora
 }
 
+# ---- Regras de fase: só existem aqui. Bloqueio, avisos, Espectro e painel usam o que sai destas funções.
+
+# A sessão de um dia, na hora marcada, dividida em partes de foco e de intervalo.
+# $Extra é a sessão criada em "Estudar agora" e substitui a do dia.
+function Get-Sessao($Config, [datetime]$Dia, $Extra) {
+    $marcada = if ($Extra) { $Extra }
+        elseif (@($Config.folgas) -notcontains $Dia.ToString('yyyy-MM-dd')) { $Config.agenda.($script:Dias[[int]$Dia.DayOfWeek]) }
+    if (-not $marcada) { return $null }
+    $inicio = $Dia.Date + [TimeSpan]::Parse($marcada.inicio)
+    $t = $inicio
+    $partes = New-Object Collections.ArrayList
+    $bloco = 0
+    foreach ($id in @($marcada.blocos)) {
+        if ($bloco) {
+            $ate = $t.AddMinutes([int]$Config.minutosPausa)
+            $null = $partes.Add([pscustomobject]@{ Fase = 'pausa'; Bloco = $bloco; Id = $id; De = $t; Ate = $ate })
+            $t = $ate
+        }
+        $ate = $t.AddMinutes([int]$Config.minutosFoco)
+        $null = $partes.Add([pscustomobject]@{ Fase = 'foco'; Bloco = $bloco; Id = $id; De = $t; Ate = $ate })
+        $t = $ate
+        $bloco++
+    }
+    [pscustomobject]@{ Inicio = $inicio; Fim = $t; Partes = $partes }
+}
+
+# O relógio da sessão anda junto com o real, menos o atraso. Numa pausa sua, ou esperando você fechar um app bloqueado,
+# ele fica parado em Parado: até Ate, na pausa, ou sem prazo, na espera. Atraso é o que vale quando ele volta a andar.
+function Get-Relogio($Controle, [long]$Ms) {
+    $r = [pscustomobject]@{ Parado = $null; Ate = $null; Atraso = [long]$Controle.atraso; Agora = [long]0 }
+    $desde = [long]$Controle.pausadaDesde
+    $ate = [long]$Controle.pausaAte
+    $espera = [long]$Controle.esperandoDesde
+    if ($desde) {
+        if ($Ms -lt $ate) { $r.Parado = $desde - $r.Atraso; $r.Ate = $ate }
+        $r.Atraso += $ate - $desde
+    }
+    elseif ($espera) { $r.Parado = [Math]::Min($Ms, $espera) - $r.Atraso }
+    $r.Agora = $(if ($null -ne $r.Parado) { $Ms - $r.Parado } else { $r.Atraso })
+    $r
+}
+
 # Estado final: a agenda do dia somada às pausas e ao cancelamento pedidos no painel.
 function Get-Estado($Config, [datetime]$Agora, $Controle) {
     if (-not $Controle) { $Controle = New-Controle $Agora }
-    $ms = ConvertTo-Ms $Agora
-    $atraso = [long]$Controle.atraso
-    $desde = [long]$Controle.pausadaDesde
-    $ate = [long]$Controle.pausaAte
-    if ($desde) { $atraso += [Math]::Min($ms, $ate) - $desde }
-
-    $e = Get-EstadoAgenda $Config $Agora.AddMilliseconds(-$atraso) $Controle.extra
+    $relogio = Get-Relogio $Controle (ConvertTo-Ms $Agora)
+    $e = Get-EstadoAgenda $Config $Agora.AddMilliseconds(-$relogio.Agora) $Controle.extra
     if ($e.Fase -eq 'fora') { return $e }
-    $e.Fim = $e.Fim.AddMilliseconds($atraso)
-    $e.FimFase = $e.FimFase.AddMilliseconds($atraso)
+    $e.Fim = $e.Fim.AddMilliseconds($relogio.Agora)
+    $e.FimFase = $e.FimFase.AddMilliseconds($relogio.Agora)
     if ($Controle.cancelada) { $e.Fase = 'cancelada' }
-    elseif ($desde -and $ms -lt $ate) { $e.Fase = 'pausada'; $e.FimFase = $Agora.AddMilliseconds($ate - $ms) }
+    elseif ($relogio.Ate) { $e.Fase = 'pausada'; $e.FimFase = $Agora.AddMilliseconds($relogio.Ate - (ConvertTo-Ms $Agora)) }
     $e
 }
 
 # Momento da sessão só pela agenda: fora, antes, foco ou pausa.
-# $Extra é a sessão criada em "Estudar agora" e substitui a do dia.
 function Get-EstadoAgenda($Config, [datetime]$Agora, $Extra) {
     $fora = [pscustomobject]@{ Fase = 'fora'; Bloco = -1; Materia = ''; Inicio = $null; Fim = $null; FimFase = $null }
-    $dia = if ($Extra) { $Extra }
-        elseif (@($Config.folgas) -notcontains $Agora.ToString('yyyy-MM-dd')) { $Config.agenda.($script:Dias[[int]$Agora.DayOfWeek]) }
-    if (-not $dia) { return $fora }
-
-    $blocos = @($dia.blocos)
-    $foco = [int]$Config.minutosFoco
-    $ciclo = $foco + [int]$Config.minutosPausa
-    $inicio = $Agora.Date + [TimeSpan]::Parse($dia.inicio)
-    $fim = $inicio.AddMinutes($blocos.Count * $ciclo - [int]$Config.minutosPausa)
-
-    if ($Agora -ge $fim) { return $fora }
-    if ($Agora -lt $inicio) {
+    $s = Get-Sessao $Config $Agora $Extra
+    if (-not $s -or $Agora -ge $s.Fim) { return $fora }
+    if ($Agora -lt $s.Inicio) {
         # Folga de 1 min para a tarefa agendada que dispara um instante antes.
-        if ($Agora -lt $inicio.AddMinutes(-[int]$Config.minutosAviso - 1)) { return $fora }
-        return [pscustomobject]@{ Fase = 'antes'; Bloco = 0; Materia = $blocos[0]; Inicio = $inicio; Fim = $fim; FimFase = $inicio }
+        if ($Agora -lt $s.Inicio.AddMinutes(-[int]$Config.minutosAviso - 1)) { return $fora }
+        return [pscustomobject]@{ Fase = 'antes'; Bloco = 0; Materia = $s.Partes[0].Id; Inicio = $s.Inicio; Fim = $s.Fim; FimFase = $s.Inicio }
     }
+    foreach ($p in $s.Partes) {
+        if ($Agora -lt $p.Ate) { return [pscustomobject]@{ Fase = $p.Fase; Bloco = $p.Bloco; Materia = $p.Id; Inicio = $s.Inicio; Fim = $s.Fim; FimFase = $p.Ate } }
+    }
+}
 
-    $indice = [int][Math]::Floor(($Agora - $inicio).TotalMinutes / $ciclo)
-    $inicioBloco = $inicio.AddMinutes($indice * $ciclo)
-    if ($Agora -lt $inicioBloco.AddMinutes($foco)) {
-        return [pscustomobject]@{ Fase = 'foco'; Bloco = $indice; Materia = $blocos[$indice]; Inicio = $inicio; Fim = $fim; FimFase = $inicioBloco.AddMinutes($foco) }
+# O que o painel mostra: a sessão de hoje, as duas próximas e o relógio. Com isso ele conta os segundos sozinho, sem saber as regras.
+function Get-Momento($Config, [datetime]$Agora, $Controle) {
+    $relogio = Get-Relogio $Controle (ConvertTo-Ms $Agora)
+    $proximas = New-Object Collections.ArrayList
+    for ($i = 0; $i -lt 60 -and $proximas.Count -lt 2; $i++) {
+        $s = Get-Sessao $Config $Agora.Date.AddDays($i) $(if (-not $i) { $Controle.extra })
+        if ($s -and $s.Inicio -gt $Agora) { $null = $proximas.Add((ConvertTo-Painel $s)) }
     }
-    [pscustomobject]@{ Fase = 'pausa'; Bloco = $indice + 1; Materia = $blocos[$indice + 1]; Inicio = $inicio; Fim = $fim; FimFase = $inicioBloco.AddMinutes($ciclo) }
+    [pscustomobject]@{
+        dia = $Agora.ToString('yyyy-MM-dd')
+        relogio = [pscustomobject]@{ parado = $relogio.Parado; ate = $relogio.Ate; atraso = $relogio.Atraso }
+        hoje = ConvertTo-Painel (Get-Sessao $Config $Agora.AddMilliseconds(-$relogio.Agora) $Controle.extra)
+        proximas = [object[]]$proximas.ToArray()
+        duracoes = [int[]]@(1..8 | ForEach-Object { Get-Duracao $Config $_ })
+    }
+}
+function ConvertTo-Painel($Sessao) {
+    if (-not $Sessao) { return $null }
+    [pscustomobject]@{
+        chave = $Sessao.Inicio.ToString('yyyy-MM-dd'); inicio = ConvertTo-Ms $Sessao.Inicio; fim = ConvertTo-Ms $Sessao.Fim
+        partes = [object[]]@($Sessao.Partes | ForEach-Object { [pscustomobject]@{ fase = $_.Fase; id = $_.Id; de = ConvertTo-Ms $_.De; ate = ConvertTo-Ms $_.Ate } })
+    }
 }
 
 # Troca só o trecho do Modo Estudo no hosts. Latin1 mantém os outros bytes iguais.

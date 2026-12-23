@@ -20,14 +20,16 @@ static class Programa
     [STAThread]
     static void Main(string[] args)
     {
-        // Avisos rodam à parte: ModoEstudo.exe --aviso <título> <texto> [--insistente] [--plano <porta>], textos em base64.
+        // Avisos rodam à parte: ModoEstudo.exe --aviso <título> <texto> [--insistente] [--plano <porta>] [--fechar <porta>], textos em base64.
         if (args.Length >= 3 && args[0] == "--aviso")
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             int plano = Array.IndexOf(args, "--plano"), portaPlano = 0;
             if (plano > 0 && plano + 1 < args.Length) int.TryParse(args[plano + 1], out portaPlano);
-            Application.Run(new Aviso(Ler(args[1]), Ler(args[2]), Array.IndexOf(args, "--insistente") > 0, portaPlano));
+            int fechar = Array.IndexOf(args, "--fechar"), portaFechar = 0;
+            if (fechar > 0 && fechar + 1 < args.Length) int.TryParse(args[fechar + 1], out portaFechar);
+            Application.Run(new Aviso(Ler(args[1]), Ler(args[2]), Array.IndexOf(args, "--insistente") > 0, portaPlano, portaFechar));
             return;
         }
 
@@ -42,6 +44,21 @@ static class Programa
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new Espectro(portaEspectro));
+            }
+            return;
+        }
+
+        // O ícone perto do relógio: ModoEstudo.exe --bandeja <porta>.
+        if (args.Length >= 2 && args[0] == "--bandeja")
+        {
+            int portaBandeja; bool unica;
+            if (!int.TryParse(args[1], out portaBandeja)) return;
+            using (new Mutex(true, "ModoEstudo.Bandeja." + portaBandeja, out unica))
+            {
+                if (!unica) return;
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new Bandeja(portaBandeja));
             }
             return;
         }
@@ -62,9 +79,10 @@ static class Programa
         using (var chamada = new EventWaitHandle(false, EventResetMode.AutoReset, "ModoEstudo.Mostrar." + porta, out primeira))
         {
             if (!primeira) { chamada.Set(); return; }
+            if (porta == 8791) try { Encerramento.Desfazer(); } catch (Exception) { }   // sem isso, a janela só mostra "Conectando"
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Janela(porta, dados, sessao, chamada));
+            using (var encerrar = Encerramento.Sinal(porta)) Application.Run(new Janela(porta, dados, sessao, chamada, encerrar));
         }
     }
 }
@@ -79,7 +97,7 @@ class Janela : Form
     readonly WebView2 web = new WebView2();
     readonly Label espera = new Label();
     readonly System.Windows.Forms.Timer tentar = new System.Windows.Forms.Timer();
-    readonly RegisteredWaitHandle registro;
+    readonly RegisteredWaitHandle registro, fim;
 
     bool telaCheia;
     bool acertando;
@@ -88,7 +106,7 @@ class Janela : Form
     FormWindowState estadoAntes;
     Rectangle lugarAntes;
 
-    public Janela(int porta, string dados, bool sessao, EventWaitHandle chamada)
+    public Janela(int porta, string dados, bool sessao, EventWaitHandle chamada, EventWaitHandle encerrar)
     {
         endereco = "http://localhost:" + porta + "/";
         pastaDados = dados;
@@ -123,6 +141,11 @@ class Janela : Form
             try { BeginInvoke((Action)TrazerParaFrente); } catch (InvalidOperationException) { }
         }, null, -1, false);
 
+        fim = ThreadPool.RegisterWaitForSingleObject(encerrar, delegate
+        {
+            try { BeginInvoke((Action)Close); } catch (InvalidOperationException) { }
+        }, null, -1, true);
+
         Load += async delegate
         {
             try
@@ -137,7 +160,7 @@ class Janela : Form
                 espera.Text = "Não foi possível abrir a janela.\n" + erro.Message;
             }
         };
-        FormClosed += delegate { registro.Unregister(null); };
+        FormClosed += delegate { registro.Unregister(null); fim.Unregister(null); };
     }
 
     void Configurar(CoreWebView2 nucleo)

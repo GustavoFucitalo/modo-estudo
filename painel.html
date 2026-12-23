@@ -76,6 +76,8 @@
   li.feita span { color:var(--suave); text-decoration:line-through; }
   li button { padding:3px 0 3px 8px; font-size:14px; }
   .riscavel li button { opacity:0; }
+  #aFechar { text-align:center; }
+  #aFechar p { color:var(--suave); font-size:14px; margin-bottom:14px; }
   #efeitos { display:flex; align-items:center; gap:10px; margin-top:14px; padding:6px 0; color:var(--suave); font-size:14px; cursor:pointer; }
   #efeitos:hover { color:var(--texto); }
   #efeitos input { width:30px; border-radius:9px; background:radial-gradient(circle at 8px 50%,#8b8d96 5px,transparent 5.5px); }
@@ -222,6 +224,7 @@
     </div>
     <textarea id="plano" rows="1" maxlength="120" placeholder="O que você quer terminar hoje?" aria-label="Plano da sessão" hidden></textarea>
     <p id="parada" hidden></p>
+    <div id="aFechar" role="status" hidden><p id="aFecharTexto"></p><button id="podeFechar" class="forte">Pode fechar</button></div>
     <a id="abrir" class="botao forte" target="_blank" rel="noopener" hidden></a>
     <div id="controles" class="acoes">
       <button id="iniciar" class="forte">Estudar agora</button>
@@ -277,7 +280,7 @@
   <section class="grupo"><h2>Duração</h2><div id="aRitmo"></div></section>
   <section class="grupo"><h2>Matérias</h2><div id="aMaterias"></div><button id="maisMateria">Adicionar matéria</button></section>
   <section class="grupo"><h2>Bloqueios</h2><p>Ficam bloqueados durante a sessão. Sua lista fica só neste PC.</p><div id="aBloqueios"></div><button id="escolherApps">Escolher apps e sites</button><button id="maisBloqueio">Adicionar manualmente</button></section>
-  <section class="grupo"><h2>Espectro</h2><p>Medita no canto da tela enquanto você estuda e vem ao centro se você tentar abrir algo bloqueado. Se você desbloquear algo da lista e usar, ele resmunga a cada minuto. Clique nele para abrir o app; com o botão direito, ele sai da frente por 10 segundos.</p><div id="aEspectro"></div></section>
+  <section class="grupo"><h2>Espectro</h2><p>Medita no canto da tela enquanto você estuda e vem ao centro se você tentar abrir algo bloqueado. Se você desbloquear algo da lista e usar, ele resmunga a cada minuto. Comemora cada bloco de foco terminado, chama você de volta depois do intervalo e se despede no fim da sessão. Clique nele para abrir o app; com o botão direito, ele sai da frente por 10 segundos.</p><div id="aEspectro"></div></section>
   <section class="grupo"><h2>Privacidade</h2><p>Horários, bloqueios, tarefas, anotações e histórico ficam só neste PC. O app não tem conta, anúncio nem rastreamento, e não envia nada a ninguém.</p>
     <div class="linha"><label class="inteiro"><input type="checkbox" id="pNavegador">Conferir o endereço da aba aberta, para barrar sites bloqueados que já estavam abertos</label></div>
     <button id="baixarDados">Baixar meus dados</button><button id="apagarHistorico">Apagar tarefas e histórico</button><button id="apagarTudo">Apagar tudo</button>
@@ -377,28 +380,6 @@ async function carregarDados() {
   dados = lido;
 }
 
-function sessao(d) {
-  // A sessão criada em "Estudar agora" substitui a do dia.
-  const extra = controle && controle.data === chave(d) && controle.extra;
-  const dia = extra || (!C.folgas.includes(chave(d)) && C.agenda[DIAS[d.getDay()]]);
-  if (!dia) return null;
-  const [h, m] = dia.inicio.split(':').map(Number);
-  const inicio = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
-  const partes = [];
-  let t = +inicio;
-  dia.blocos.forEach((id, i) => {
-    if (i) { partes.push({ fase:'pausa', id, de:t, ate:t + C.minutosPausa*MIN }); t += C.minutosPausa*MIN; }
-    partes.push({ fase:'foco', id, de:t, ate:t + C.minutosFoco*MIN }); t += C.minutosFoco*MIN;
-  });
-  return { chave:chave(d), inicio, fim:new Date(t), partes };
-}
-function proximaSessao(depois) {
-  for (let i = 0; i < 60; i++) {
-    const s = sessao(new Date(depois.getFullYear(), depois.getMonth(), depois.getDate() + i));
-    if (s && s.inicio > depois) return s;
-  }
-  return null;
-}
 // Guarda cada agenda com a data em que passou a valer: mudar os dias não apaga a sequência antiga.
 function registrarHistorico() {
   const h = dados.historico ||= [], ultimo = h[h.length - 1], hoje = chave(agora());
@@ -516,20 +497,24 @@ $('plano').onblur = () => {
 
 // Comandos dados no painel. O servidor local guarda; o bloqueio obedece em poucos segundos.
 let controle = null;
+// As regras de fase ficam no servidor, em comum.ps1. Aqui só se acha a hora atual na linha do tempo que ele mandou:
+// "e" é a hora no relógio da sessão, que para numa pausa ou à espera de um app fechar.
 function lerControle(n) {
-  const c = controle && controle.data === chave(n) ? controle : { cancelada:false, pausadaDesde:0, pausaAte:0, atraso:0, liberados:[] };
-  const pausada = c.pausadaDesde > 0 && n < c.pausaAte;
-  const atraso = c.atraso + (c.pausadaDesde ? Math.min(+n, c.pausaAte) - c.pausadaDesde : 0);
-  return { cancelada:c.cancelada, pausada, pausaAte:c.pausaAte, atraso, liberados:[].concat(c.liberados || []) };
+  const c = controle && controle.momento.dia === chave(n) ? controle : null, r = c ? c.momento.relogio : { parado:null, ate:null, atraso:0 };
+  const parado = r.parado !== null && (r.ate === null || n < r.ate), e = parado ? r.parado : n - r.atraso, hoje = c && c.momento.hoje;
+  const correndo = !!hoje && !c.cancelada && e >= hoje.inicio && e < hoje.fim;
+  return { e, hoje, atraso:n - e, pausada:parado && r.ate !== null, esperando:parado && r.ate === null, pausaAte:r.ate, cancelada:!!c && c.cancelada, liberados:c ? [].concat(c.liberados || []) : [],
+    parte:correndo ? hoje.partes.find(p => e >= p.de && e < p.ate) : null, proxima:controle && controle.momento.proximas.find(s => s.inicio > n) || null };
 }
 function falha(texto) { $('erro').textContent = texto; $('erro').hidden = !texto; }
 async function receber(resposta) {
-  controle = await resposta.json();
-  if (controle.versao !== versao) {
+  const novo = await resposta.json();
+  if (novo.versao !== versao) {
     C = await (await fetch('/config.json')).json();
-    versao = controle.versao; trilhaDe = itensDe = '';
+    versao = novo.versao; trilhaDe = itensDe = '';
     registrarHistorico();
   }
+  controle = novo;
 }
 async function buscar() {
   try { if (!dados) await carregarDados(); await receber(await fetch('/controle')); falha(''); if (planoNovo !== null) await enviarPlano(); perguntarPrivacidade(); }
@@ -568,7 +553,7 @@ $('cSim').onclick = () => { $('confirmar').close(); aoConfirmar(); };
 $('pausar').onclick = () => perguntar({
   titulo:'Você vai pausar se continuar. Tem certeza?', sim:'Sim, pausar', minutos:true,
   texto: m => {
-    const n = agora(), k = lerControle(n), fim = +sessao(new Date(n - k.atraso)).fim + k.atraso;
+    const n = agora(), k = lerControle(n), fim = k.hoje.fim + k.atraso;
     return `Tudo fica liberado por ${m === 60 ? '1 hora' : m + ' minutos'}. O fim da sessão passa de ${hora(new Date(fim))} para ${hora(new Date(fim + m*MIN))}.`;
   },
   acao: minutos => enviar({ acao:'pausar', minutos })
@@ -582,6 +567,7 @@ $('cancelar').onclick = () => perguntar({
   acao: () => enviar({ acao:'cancelar' })
 });
 $('retomar').onclick = () => enviar({ acao:'retomar' });
+$('podeFechar').onclick = () => enviar({ acao:'fechar' });
 $('reativar').onclick = () => enviar({ acao:'reativar' });
 // Trava a chave até a resposta; se for recusada, atualizar() a devolve ao que vale.
 const chaveEfeitos = $('efeitos').firstElementChild;
@@ -593,10 +579,10 @@ chaveEfeitos.onchange = async () => {
 
 // Começar uma sessão fora do horário.
 function textoAgora() {
-  const n = agora(), blocos = +$('agBlocos').value, hoje = sessao(n);
-  const fim = new Date(+n + (blocos * (C.minutosFoco + C.minutosPausa) - C.minutosPausa) * MIN);
-  const troca = hoje && hoje.inicio > n ? ` Ela substitui a sessão de hoje às ${hora(hoje.inicio)}.` : '';
-  $('agTexto').textContent = `Vai até ${hora(fim)}. Os programas bloqueados fecham na hora, sem salvar.${troca}`;
+  const n = agora(), { hoje } = lerControle(n);
+  const fim = new Date(+n + controle.momento.duracoes[$('agBlocos').value - 1] * MIN);
+  const troca = hoje && hoje.inicio > n ? ` Ela substitui a sessão de hoje às ${hora(new Date(hoje.inicio))}.` : '';
+  $('agTexto').textContent = `Vai até ${hora(fim)}. Se houver um app bloqueado aberto, você salva antes de ele fechar.${troca}`;
 }
 $('iniciar').onclick = () => {
   $('agMateria').replaceChildren(...Object.entries(C.materias).map(([id, m]) => new Option(m.nome, id)));
@@ -716,7 +702,7 @@ function desenharDias() {
   }));
 }
 function desenharRitmo() {
-  $('aRitmo').replaceChildren(...[['foco','Foco',5,180,'minutos por bloco'],['pausa','Intervalo',1,60,'minutos entre blocos'],['aviso','Aviso',1,60,'minutos antes de começar']].map(([k, nome, min, max, sufixo]) => {
+  $('aRitmo').replaceChildren(...[['foco','Foco',1,1439,'minutos por bloco'],['pausa','Intervalo',1,1439,'minutos entre blocos'],['aviso','Aviso',1,60,'minutos antes de começar']].map(([k, nome, min, max, sufixo]) => {
     const campo = el('input', { type:'number', id:'r-' + k, min, max, value:R[k], oninput() { R[k] = Math.round(+this.value); desenharDias(); } });
     return el('div', { className:'linha' }, el('label', { htmlFor:'r-' + k, textContent:nome }), campo, el('small', { textContent:sufixo }));
   }));
@@ -820,7 +806,7 @@ function desenharApps() {
       if (!risco) return marcar();
       this.checked = false;
       perguntar({ titulo:`${a.nome} pode ter ${risco}. Bloquear mesmo assim?`, sim:'Sim, bloquear', nao:'Não, voltar', acao:marcar,
-        texto:() => 'O Modo Estudo não abre nem lê nada dentro dele. Só fecha o programa durante a sessão, sem salvar o que estiver aberto.' });
+        texto:() => 'O Modo Estudo não abre nem lê nada dentro dele. Se ele estiver aberto quando a sessão começar, você salva antes de fechar.' });
     } });
     return el('label', { title:a.nome }, c, el('span', { textContent:a.nome }), el('small', { textContent:a.ja ? 'Na lista' : a.tipo && a.instalado ? 'Neste PC' : a.tipo && (procurou || !a.programas.length) ? 'Site' : '' }));
   };
@@ -897,28 +883,31 @@ function montarConfig() {
     bloqueios:R.bloqueios.map(b => ({ id:b.id, nome:b.nome.trim(), liberadoNaPausa:b.liberadoNaPausa,
       programas:linhas(b.programas).map(p => p.replace(/\.exe$/i, '')), sites:[...new Set(linhas(b.sites).map(limparSite))] })) };
 }
-const emSessao = () => { const n = agora(), k = lerControle(n), e = new Date(n - k.atraso), s = sessao(e); return !!s && !k.cancelada && e >= s.inicio && e < s.fim; };
+const emSessao = () => !!lerControle(agora()).parte;
 $('abrirAjustes').onclick = async () => {
   if (!C || !dados) return;
   abrirAjustes();
 };
 $('descartar').onclick = () => mostrarAjustes(false);
-$('salvarAjustes').onclick = () => {
+let conferindo = false;
+$('salvarAjustes').onclick = async () => {
+  if (conferindo) return;
   const nova = montarConfig();
   const gravar = async () => {
     const erro = await postar('/config', nova);
     erroAjustes(erro);
     if (!erro) { mostrarAjustes(false); atualizar(); }
   };
-  const antiga = C, antes = emSessao();
-  C = nova;
+  // O servidor diz se haveria sessão agora com as configurações novas.
+  const antes = emSessao();
   let depois = false;
-  try { depois = emSessao(); } catch {}
-  C = antiga;
+  conferindo = true;
+  try { depois = (await (await fetch('/conferir', { method:'POST', headers:{ 'X-Modo-Estudo':'1' }, body:JSON.stringify(nova) })).json()).emSessao; } catch {}
+  conferindo = false;
   if (antes) perguntar({ titulo:'Você vai mudar as configurações no meio da sessão. Tem certeza?', sim:'Sim, salvar', nao:'Não, voltar',
     texto:() => depois ? 'As mudanças valem em poucos segundos, inclusive nos bloqueios.' : 'Com o novo horário, a sessão atual termina agora e tudo é liberado.', acao:gravar });
   else if (depois) perguntar({ titulo:'A sessão começa assim que você salvar. Tem certeza?', sim:'Sim, salvar e começar', nao:'Não, voltar',
-    texto:() => 'Pelo novo horário, você já estaria estudando. Os programas bloqueados fecham na hora, sem salvar.', acao:gravar });
+    texto:() => 'Pelo novo horário, você já estaria estudando. Se houver um app bloqueado aberto, você salva antes de ele fechar.', acao:gravar });
   else gravar();
 };
 
@@ -970,11 +959,8 @@ function pedirAtalho(ligar) {
 let trilhaDe = '', tarefasDe = '';
 function atualizar() {
   if (!C || !dados) return;
-  // "n" é a hora real; "e" desconta as pausas pedidas e aponta para a agenda original.
-  const n = agora(), k = lerControle(n), e = new Date(n - k.atraso);
-  const hoje = sessao(e), prox = proximaSessao(n);
-  const naSessao = hoje && e >= hoje.inicio && e < hoje.fim;
-  const parte = naSessao && !k.cancelada && hoje.partes.find(p => e >= p.de && e < p.ate);
+  // "n" é a hora real; "e", a do relógio da sessão.
+  const n = agora(), k = lerControle(n), { e, hoje, parte, proxima:prox } = k;
   const fechar = !!hoje && e >= hoje.fim && !k.cancelada && !(hoje.chave in dados.sessoes);
   const canceladaAgora = hoje && e < hoje.fim && k.cancelada;
   const mostrada = parte || fechar || canceladaAgora ? hoje : prox;
@@ -990,23 +976,24 @@ function atualizar() {
     const s = Math.ceil((fimParte - n) / 1000);
     const relogio = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
     const m = C.materias[parte.id];
-    $('rotulo').textContent = `${k.pausada ? 'Pausa' : parte.fase === 'foco' ? 'Foco' : 'Intervalo'} até ${hora(new Date(fimParte))}`;
-    $('materia').textContent = parte.fase === 'foco' && !k.pausada ? m.nome : `Depois: ${m.nome}`;
+    const abertos = (controle.abertos || []).join(', ');
+    $('rotulo').textContent = k.esperando ? 'O foco começa quando você fechar' : `${k.pausada ? 'Pausa' : parte.fase === 'foco' ? 'Foco' : 'Intervalo'} até ${hora(new Date(fimParte))}`;
+    $('materia').textContent = k.esperando ? abertos || m.nome : parte.fase === 'foco' && !k.pausada ? m.nome : `Depois: ${m.nome}`;
     $('tempo').textContent = relogio;
     $('tempo').classList.toggle('longo', relogio.length > 5);
-    document.title = `${relogio} ${m.nome} - Modo Estudo`;
-    $('abrir').hidden = !m.link || k.pausada || parte.fase === 'pausa';
+    document.title = k.esperando ? 'Esperando - Modo Estudo' : `${relogio} ${m.nome} - Modo Estudo`;
+    $('abrir').hidden = !m.link || k.pausada || k.esperando || parte.fase === 'pausa';
     if (m.link) { $('abrir').href = m.link; $('abrir').textContent = 'Abrir aula'; }
   } else {
     $('rotulo').textContent = canceladaAgora ? 'Sessão cancelada' : fechar ? 'Sessão encerrada' : 'Próxima sessão';
     $('materia').textContent = canceladaAgora || fechar ? '' : prox ? C.materias[prox.partes[0].id].nome : 'Nada agendado';
-    $('tempo').textContent = canceladaAgora || fechar ? 'Tudo liberado' : prox ? quando(prox.inicio, n) : '';
+    $('tempo').textContent = canceladaAgora || fechar ? 'Tudo liberado' : prox ? quando(new Date(prox.inicio), n) : '';
     document.title = 'Modo Estudo';
     $('abrir').hidden = true;
   }
 
   const partes = mostrada ? mostrada.partes : [];
-  const desenho = mostrada ? +mostrada.inicio + '-' + mostrada.fim : 'nada';
+  const desenho = mostrada ? mostrada.inicio + '-' + mostrada.fim : 'nada';
   if (trilhaDe !== desenho) {
     trilhaDe = desenho;
     $('trilha').replaceChildren(...partes.flatMap(p => [arco('base'), arco(p.fase + '-arco')]));
@@ -1053,15 +1040,18 @@ function atualizar() {
   $('efeitos').hidden = !parte || !C.espectro?.ativo;
   if (!chaveEfeitos.disabled) chaveEfeitos.checked = C.espectro?.som !== false && C.espectro?.efeitos !== false;
   if (parte) desenharItens(k, parte.fase);
+  const abertos = parte && !k.pausada ? controle.abertos || [] : [], salvar = !abertos.length ? '' : k.esperando ? 'Salve o que precisar antes. Nada fecha sem o seu sim.' : `Ainda aberto: ${abertos.join(', ')}. Salve o que precisar; nada fecha sem o seu sim.`;
+  $('aFechar').hidden = !salvar;
+  if ($('aFecharTexto').textContent !== salvar) $('aFecharTexto').textContent = salvar;
   const q = sequencia(n);
   $('sequencia').textContent = q ? `${q} ${q === 1 ? 'sessão seguida' : 'sessões seguidas'}` : '';
   $('sequencia').hidden = !q;
   $('abrirHistorico').hidden = !diasRegistrados().length;
-  $('proxima').textContent = prox && (parte || fechar || canceladaAgora) ? `Próxima: ${quando(prox.inicio, n)}` : '';
+  $('proxima').textContent = prox && (parte || fechar || canceladaAgora) ? `Próxima: ${quando(new Date(prox.inicio), n)}` : '';
 }
 // A sessão só conta quando você confirma que estudou.
 function registrar(resultado) {
-  dados.sessoes[sessao(agora()).chave] = resultado;
+  dados.sessoes[lerControle(agora()).hoje.chave] = resultado;
   $('nota').value = ''; $('planoFeito').checked = false; salvar(); atualizar();
 }
 $('concluir').onclick = () => registrar({ nota:$('nota').value.trim(), plano:planoDoDia(), planoFeito:$('planoFeito').checked });

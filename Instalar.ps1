@@ -41,6 +41,8 @@ try {
     if (-not (Test-Path $registro)) { [IO.File]::WriteAllText($registro, '') }
     $null = icacls $registro /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' "${Usuario}:R"
     if ($LASTEXITCODE) { throw 'Não consegui proteger o registro do bloqueio.' }
+    $marca = Get-Marca $script:ControlePadrao
+    if (Test-Path $marca) { Remove-Item $marca }
     if (-not (Test-Path $script:ConfigPadrao)) { Copy-Item "$PSScriptRoot\config.json" $script:ConfigPadrao }
 
     # App do Windows: atalhos e item em Aplicativos instalados.

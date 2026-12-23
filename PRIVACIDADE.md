@@ -19,7 +19,7 @@ Outras contas comuns do mesmo PC não conseguem ler esses arquivos. Administrado
 - **Apps instalados:** só quando você clica em "Procurar". Lê os nomes no menu Iniciar, na Microsoft Store e entre os programas abertos. A lista aparece na tela e não é guardada.
 - **Endereço e título da aba em uso:** só durante a sessão e só se você permitir. São comparados com a sua lista e descartados. A página não é lida. Dá para mudar de ideia em Configurações, Privacidade.
 
-Durante a sessão, ele também confere os nomes dos programas abertos, para fechar os que você bloqueou. Ele não lê o conteúdo de nenhum programa.
+Durante a sessão, ele também confere os nomes dos programas abertos, para fechar os que você bloqueou, e se eles têm janela aberta, para pedir que você salve antes. Ele não lê o conteúdo de nenhum programa.
 
 ## O que você pode fazer
 

@@ -23,7 +23,7 @@ class Aviso : Form
 
     readonly string titulo;
     string texto;
-    readonly int portaPlano;
+    readonly int portaPlano, portaFechar;
     readonly TextBox campo;
     readonly bool insistente;
     readonly float escala;
@@ -31,19 +31,21 @@ class Aviso : Form
     readonly Timer relogio = new Timer();
     readonly Penumbra penumbra;
     readonly Bitmap fundoComLuz;
-    Rectangle areaTitulo, areaTexto, areaCampo, areaBotao;
+    Rectangle areaTitulo, areaTexto, areaCampo, areaBotao, areaDepois;
     int restanteMs = DuracaoMs;
     int ultimoTique;
-    bool saindo, sobreBotao, planoSalvo;
+    bool saindo, sobreBotao, sobreDepois, planoSalvo;
 
     // Insistente: escurece a tela e espera o clique. Comum: some sozinho.
     // Com portaPlano, também pergunta o plano da sessão e o entrega ao servidor local.
-    public Aviso(string titulo, string texto, bool insistente, int portaPlano)
+    // Com portaFechar, pergunta se já pode fechar os apps bloqueados que estavam abertos.
+    public Aviso(string titulo, string texto, bool insistente, int portaPlano, int portaFechar = 0)
     {
         this.titulo = titulo;
         this.texto = texto;
         this.insistente = insistente;
         this.portaPlano = portaPlano;
+        this.portaFechar = portaFechar;
 
         // Um aviso por vez: o novo substitui o anterior.
         IntPtr anterior = FindWindow(null, Nome);
@@ -92,6 +94,11 @@ class Aviso : Form
         {
             y += Px(28);
             areaBotao = new Rectangle((largura - Px(150)) / 2, y, Px(150), Px(40));
+            if (portaFechar > 0)
+            {
+                areaBotao = new Rectangle(largura / 2 - Px(170), y, Px(150), Px(40));
+                areaDepois = new Rectangle(largura / 2, y, Px(170), Px(40));
+            }
             y += Px(40);
         }
         Size = new Size(largura, y + Px(40));
@@ -133,19 +140,24 @@ class Aviso : Form
 
     void Confirmar()
     {
-        if (GuardarPlano()) { saindo = true; return; }
-        texto = "Não consegui guardar o plano. Tente de novo.";
+        if (portaFechar > 0 ? Enviar(portaFechar, new { acao = "fechar" }) : GuardarPlano()) { saindo = true; return; }
+        texto = portaFechar > 0 ? "Não consegui fechar. Feche você mesmo, por favor." : "Não consegui guardar o plano. Tente de novo.";
         Invalidate();
     }
 
     bool GuardarPlano()
     {
         if (campo == null || planoSalvo || campo.Text.Trim() == "") return true;
+        return planoSalvo = Enviar(portaPlano, new { acao = "planejar", plano = campo.Text.Trim() });
+    }
+
+    static bool Enviar(int porta, object comando)
+    {
         try
         {
-            var json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new { acao = "planejar", plano = campo.Text.Trim() });
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(comando);
             byte[] corpo = System.Text.Encoding.UTF8.GetBytes(json);
-            var pedido = (HttpWebRequest)WebRequest.Create("http://localhost:" + portaPlano + "/acao");
+            var pedido = (HttpWebRequest)WebRequest.Create("http://localhost:" + porta + "/acao");
             pedido.Method = "POST";
             pedido.Proxy = null;
             pedido.Timeout = 4000;
@@ -154,7 +166,7 @@ class Aviso : Form
             pedido.ContentLength = corpo.Length;
             using (var saida = pedido.GetRequestStream()) saida.Write(corpo, 0, corpo.Length);
             using (pedido.GetResponse()) { }
-            return planoSalvo = true;
+            return true;
         }
         catch (WebException) { return false; }
     }
@@ -228,7 +240,9 @@ class Aviso : Form
     {
         base.OnMouseMove(e);
         bool sobre = insistente && areaBotao.Contains(e.Location);
-        Cursor = sobre || !insistente ? Cursors.Hand : Cursors.Default;
+        bool depois = areaDepois.Contains(e.Location);
+        if (depois != sobreDepois) { sobreDepois = depois; Invalidate(areaDepois); }
+        Cursor = sobre || depois || !insistente ? Cursors.Hand : Cursors.Default;
         if (sobre != sobreBotao) { sobreBotao = sobre; Invalidate(areaBotao); }
     }
 
@@ -236,6 +250,7 @@ class Aviso : Form
     {
         base.OnMouseClick(e);
         if (!insistente) saindo = true;
+        else if (areaDepois.Contains(e.Location)) saindo = true;
         else if (areaBotao.Contains(e.Location)) Confirmar();
     }
 
@@ -273,7 +288,8 @@ class Aviso : Form
             using (var meioAMeio = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 g.FillPath(cor, forma);
-                g.DrawString(campo != null && campo.Text.Trim() != "" ? "Guardar plano" : "Entendi", fonteBotao, escuro, areaBotao, meioAMeio);
+                if (portaFechar > 0) using (var letra = new SolidBrush(sobreDepois ? Claro : Suave)) g.DrawString("Vou salvar antes", fonteBotao, letra, areaDepois, meioAMeio);
+                g.DrawString(portaFechar > 0 ? "Pode fechar" : campo != null && campo.Text.Trim() != "" ? "Guardar plano" : "Entendi", fonteBotao, escuro, areaBotao, meioAMeio);
             }
         }
         else

@@ -28,13 +28,17 @@ function Sync-Acordar($Config) {
     $null = Register-ScheduledTask @id -Action $acao -Trigger $gatilhos -Settings $ajustes -Principal $conta -Force -ErrorAction Stop
 }
 
-# Fecha os programas bloqueados assim que nascem, antes de a janela aparecer.
+# Fecha os programas bloqueados assim que nascem, antes de a janela aparecer: ainda não há nada para salvar.
+# O que já estava aberto quando o bloqueio começou nunca é fechado aqui: avisos.ps1 pede para você salvar antes.
 # Roda à parte, 25 vezes por segundo; o laço principal só diz a ele o que está bloqueado.
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class VigiaProgramas
 {
-    public static volatile string[] Nomes = new string[0];
+    // Cada texto é um item da lista, com os programas dele separados por "|".
+    public static volatile string[] Grupos = new string[0];
+    static HashSet<string> conhecidos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<int> anteriores = new HashSet<int>();
     static string registro;
     static readonly Dictionary<string, DateTime> anotados = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
@@ -51,8 +55,8 @@ public static class VigiaProgramas
             Thread.Sleep(40);
             try
             {
-                string[] nomes = Nomes;
-                if (nomes.Length == 0) { ultimos = null; continue; }
+                string[] nomes = Grupos;
+                if (nomes.Length == 0) { ultimos = null; conhecidos.Clear(); anteriores.Clear(); continue; }
                 // Listar os números é barato; os nomes só são lidos quando surge um processo, a lista muda ou a cada 2 segundos.
                 int bytes; bool novo = nomes != ultimos || ++volta >= 50;
                 if (EnumProcesses(ids, ids.Length * 4, out bytes))
@@ -69,9 +73,10 @@ public static class VigiaProgramas
             catch { }
         }
     }
-    static void Passar(string[] nomes)
+    static void Passar(string[] grupos)
     {
-        if (nomes.Length == 0) return;
+        var nomes = new HashSet<string>(string.Join("|", grupos).Split('|'), StringComparer.OrdinalIgnoreCase);
+        var vivos = new Dictionary<int, string>();
         IntPtr foto = CreateToolhelp32Snapshot(2, 0);
         if (foto == (IntPtr)(-1)) return;
         try
@@ -80,15 +85,30 @@ public static class VigiaProgramas
             for (bool ha = Process32First(foto, ref p); ha; ha = Process32Next(foto, ref p))
             {
                 string nome = p.Arquivo.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p.Arquivo.Substring(0, p.Arquivo.Length - 4) : p.Arquivo;
-                if (!Array.Exists(nomes, x => x.Equals(nome, StringComparison.OrdinalIgnoreCase))) continue;
                 // Sessão 0 é dos serviços do Windows: nunca fecha nada de lá.
                 int sessao;
-                if (!ProcessIdToSessionId(p.Id, out sessao) || sessao == 0) continue;
-                try { using (var alvo = Process.GetProcessById(p.Id)) { if (!alvo.ProcessName.Equals(nome, StringComparison.OrdinalIgnoreCase)) continue; alvo.Kill(); } } catch { continue; }
-                Anotar(nome);
+                if (nomes.Contains(nome) && ProcessIdToSessionId(p.Id, out sessao) && sessao != 0) vivos[p.Id] = nome;
             }
         }
         finally { CloseHandle(foto); }
+
+        // Nome que acabou de entrar no bloqueio: o que está vivo agora já estava aberto antes.
+        foreach (var v in vivos) if (!conhecidos.Contains(v.Value)) anteriores.Add(v.Key);
+        conhecidos = nomes;
+        anteriores.IntersectWith(vivos.Keys);
+        // Enquanto um item ainda tem algo aberto de antes, os outros processos dele também ficam: podem ser parte do mesmo trabalho.
+        var poupados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string g in grupos)
+        {
+            string[] daqui = g.Split('|');
+            foreach (int id in anteriores) if (Array.Exists(daqui, x => x.Equals(vivos[id], StringComparison.OrdinalIgnoreCase))) { poupados.UnionWith(daqui); break; }
+        }
+        foreach (var v in vivos)
+        {
+            if (poupados.Contains(v.Value)) continue;
+            try { using (var alvo = Process.GetProcessById(v.Key)) { if (!alvo.ProcessName.Equals(v.Value, StringComparison.OrdinalIgnoreCase)) continue; alvo.Kill(); } } catch { continue; }
+            Anotar(v.Value);
+        }
     }
     // Um programa pode ter vários processos: anota uma vez a cada 2 segundos.
     static void Anotar(string nome)
@@ -148,12 +168,14 @@ while ($true) {
 
     $sites = @()
     $programas = @()
-    if ($estado.Fase -in 'foco', 'pausa') {
+    $grupos = @()
+    if ($estado.Fase -in 'foco', 'pausa' -and -not (Test-Path (Get-Marca $ControlePath))) {
         foreach ($item in $config.bloqueios) {
             if (@($controle.liberados) -contains $item.id) { continue }
             if ($estado.Fase -eq 'pausa' -and $item.liberadoNaPausa) { continue }
             foreach ($s in $item.sites) { $sites += $s; if ($s -notlike 'www.*') { $sites += "www.$s" } }
             $programas += $item.programas
+            if (@($item.programas).Count) { $grupos += $item.programas -join '|' }
         }
         $sites = @($sites | Select-Object -Unique)
     }
@@ -172,8 +194,8 @@ while ($true) {
     }
 
     if (-not $Simular) {
-        $nomes = [string[]]@($programas | Where-Object { $_ })
-        if (($nomes -join '|') -ne ([VigiaProgramas]::Nomes -join '|')) { [VigiaProgramas]::Nomes = $nomes }
+        $grupos = [string[]]@($grupos)
+        if (($grupos -join '/') -ne ([VigiaProgramas]::Grupos -join '/')) { [VigiaProgramas]::Grupos = $grupos }
     }
     elseif ($programas) {
         foreach ($p in @(Get-Process -Name $programas -ErrorAction SilentlyContinue | Where-Object SessionId -ne 0)) { Write-Registro "Fecharia $($p.ProcessName)" }
