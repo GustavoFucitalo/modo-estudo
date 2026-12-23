@@ -38,10 +38,11 @@ class Bandeja : ApplicationContext
     {
         this.porta = porta;
         var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new Cores()) { RoundedEdges = false }, ShowImageMargin = false, BackColor = Cores.Plano, ForeColor = Cores.Claro, Font = new Font("Segoe UI", 9.5f) };
-        var abrir = new ToolStripMenuItem("Abrir Modo Estudo", null, delegate { Abrir(); }); abrir.Font = new Font(menu.Font, FontStyle.Bold);
-        var encerrar = new ToolStripMenuItem("Encerrar…", null, delegate { Encerrar(); });
+        var abrir = new ToolStripMenuItem(Idioma.T("Abrir Modo Estudo"), null, delegate { Abrir(); }); abrir.Font = new Font(menu.Font, FontStyle.Bold);
+        var encerrar = new ToolStripMenuItem(Idioma.T("Encerrar…"), null, delegate { Encerrar(); });
         foreach (var i in new[] { abrir, encerrar }) { i.ForeColor = Cores.Claro; i.Padding = new Padding(4, 5, 4, 5); }
         menu.Items.Add(abrir); menu.Items.Add(new ToolStripSeparator()); menu.Items.Add(encerrar);
+        menu.Opening += delegate { abrir.Text = Idioma.T("Abrir Modo Estudo"); encerrar.Text = Idioma.T("Encerrar…"); };   // o idioma pode ter mudado
         icone.Icon = new Icon(Icon.ExtractAssociatedIcon(Application.ExecutablePath), SystemInformation.SmallIconSize);
         icone.Text = "Modo Estudo";
         icone.ContextMenuStrip = menu;
@@ -60,11 +61,11 @@ class Bandeja : ApplicationContext
             string fase = "";
             try { fase = Convert.ToString(((Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(Pedir("GET", "espectro")))["fase"]); } catch (WebException) { }
             bool sessao = fase == "foco" || fase == "pausa" || fase == "pausada";
-            using (var p = new Pergunta(sessao ? "Encerrar no meio da sessão?" : "Encerrar o Modo Estudo?",
-                (sessao ? "A sessão é cancelada, não conta como feita e tudo fica liberado." : "Os avisos e os bloqueios param, inclusive os das próximas sessões.") + "\n\nEle volta quando você abrir o app ou entrar de novo no Windows."))
+            using (var p = new Pergunta(sessao ? Idioma.T("Encerrar no meio da sessão?") : Idioma.T("Encerrar o Modo Estudo?"),
+                (sessao ? Idioma.T("A sessão é cancelada, não conta como feita e tudo fica liberado.") : Idioma.T("Os avisos e os bloqueios param, inclusive os das próximas sessões.")) + "\n\n" + Idioma.T("Ele volta quando você abrir o app ou entrar de novo no Windows.")))
                 if (p.ShowDialog() != DialogResult.OK) return;
             try { Pedir("POST", "encerrar"); }
-            catch (WebException) { icone.ShowBalloonTip(5000, "Não consegui encerrar", "Os controles não estão respondendo. Tente de novo em instantes.", ToolTipIcon.None); return; }
+            catch (WebException) { icone.ShowBalloonTip(5000, Idioma.T("Não consegui encerrar"), Idioma.T("Os controles não estão respondendo. Tente de novo em instantes."), ToolTipIcon.None); return; }
             using (var sinal = Encerramento.Sinal(porta)) { sinal.Set(); Thread.Sleep(300); }
             icone.Visible = false;
             ExitThread();
@@ -109,8 +110,8 @@ class Pergunta : Form
         var x = new Label { Text = texto, ForeColor = Aviso.Suave, Font = new Font("Segoe UI", px(15), GraphicsUnit.Pixel), Location = new Point(margem, t.Top + t.PreferredHeight + px(12)), MaximumSize = new Size(util, 0), AutoSize = true };
         Controls.Add(x);
         int y = x.Top + x.PreferredHeight + px(24);
-        var voltar = Botao("Voltar", DialogResult.Cancel, Cores.Claro, Aviso.Fundo, new Rectangle(margem, y, px(110), px(40)), px(15));
-        var sim = Botao("Sim, encerrar", DialogResult.OK, Aviso.Fundo, Aviso.Suave, new Rectangle(margem + px(120), y, px(140), px(40)), px(15));
+        var voltar = Botao(Idioma.T("Voltar"), DialogResult.Cancel, Cores.Claro, Aviso.Fundo, new Rectangle(margem, y, px(110), px(40)), px(15));
+        var sim = Botao(Idioma.T("Sim, encerrar"), DialogResult.OK, Aviso.Fundo, Aviso.Suave, new Rectangle(margem + px(120), y, px(140), px(40)), px(15));
         Controls.Add(voltar); Controls.Add(sim);
         AcceptButton = voltar; CancelButton = voltar; ActiveControl = voltar;
         ClientSize = new Size(largura, y + px(40) + px(30));

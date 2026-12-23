@@ -28,6 +28,7 @@
   .barra button:hover { background:#1d1e23; color:var(--texto); }
   .barra #som.ligado { color:var(--cor); }
   .barra #fechar:hover { background:#b3261e; color:#fff; }
+  .barra #idioma { font-size:13px; letter-spacing:.04em; }
   .barra svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.2; }
   #janela { display:flex; margin-left:10px; }
 
@@ -179,6 +180,8 @@
   .bloqueio summary small { color:var(--suave); font-size:14px; flex:1; }
   .bloqueio summary::after { content:"Editar"; }
   .bloqueio[open] summary::after { content:"Fechar"; }
+  :lang(en) .bloqueio summary::after { content:"Edit"; }
+  :lang(en) .bloqueio[open] summary::after { content:"Close"; }
   .bloqueio > div:last-child { padding-bottom:16px; }
   button:disabled { opacity:.35; cursor:default; }
   .duas { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-top:8px; }
@@ -199,6 +202,7 @@
   <div class="marca"><svg viewBox="50 36 156 180" aria-hidden="true"><path d="M58 44 101 110h54l43-66v164h-35v-57l-35 30-35-30v57H58z"/></svg><time id="data"></time></div>
   <div class="barra">
     <button id="som" popovertarget="sons" aria-label="Som de fundo" title="Som de fundo"><svg viewBox="0 0 16 16"><path d="M2 6.2v3.6h2.4L8 12.8V3.2L4.4 6.2zM10.4 5.8a3.2 3.2 0 0 1 0 4.4M12.3 3.9a5.8 5.8 0 0 1 0 8.2"/></svg></button>
+    <button id="idioma"></button>
     <button id="abrirAjustes" aria-label="Configurações" title="Configurações"><svg viewBox="0 0 16 16"><path d="M1.5 5h7M12.5 5h2M1.5 11h2M7.5 11h7"/><circle cx="10.5" cy="5" r="1.9"/><circle cx="5.5" cy="11" r="1.9"/></svg></button>
     <button id="cheia" aria-label="Tela cheia" title="Tela cheia"><svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
     <div id="janela" hidden>
@@ -275,6 +279,7 @@
 
 <main id="ajustes" hidden>
   <h1>Configurações</h1>
+  <section class="grupo"><h2>Idioma</h2><p>Idioma do app e dos avisos. O Espectro sempre fala inglês.</p><div class="linha"><select id="aIdioma" aria-label="Idioma"><option value="pt" lang="pt-BR">Português</option><option value="en" lang="en">English</option></select></div></section>
   <section class="grupo"><h2>Horários</h2><p>Marque os dias de estudo e escolha a matéria de cada bloco.</p><div id="aDias"></div></section>
   <section class="grupo"><h2>Folgas</h2><p>Nesses dias não há sessão.</p><div id="aFolgas"></div><div class="linha"><input type="date" id="novaFolga" aria-label="Data da folga"><button id="maisFolga">Adicionar folga</button></div></section>
   <section class="grupo"><h2>Duração</h2><div id="aRitmo"></div></section>
@@ -352,6 +357,11 @@ const $ = id => document.getElementById(id);
 const DIAS = ['domingo','segunda','terca','quarta','quinta','sexta','sabado'];
 const agora = () => new Date();
 const chave = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+// Idioma: o texto em português é a chave. O servidor põe aqui a tradução de ingles.json; sem ela, sai o português.
+const INGLES = /*ingles.json*/{};
+let idioma = document.documentElement.lang === 'en' ? 'en' : 'pt';
+const T = (texto, ...valores) => (idioma === 'en' && INGLES[texto] || texto).replace(/\{(\d)\}/g, (_, i) => valores[i] ?? '');
+const LOCAL = () => idioma === 'en' ? 'en-US' : 'pt-BR';
 const hora = d => d.toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
 const MIN = 60000;
 const el = (tag, props = {}, ...filhos) => { const x = Object.assign(document.createElement(tag), props); x.append(...filhos); return x; };
@@ -359,7 +369,7 @@ const el = (tag, props = {}, ...filhos) => { const x = Object.assign(document.cr
 // Tarefas e sequência ficam no servidor local, para valer em qualquer janela.
 let dados = null;
 const salvar = () => fetch('/dados', { method:'POST', headers:{ 'X-Modo-Estudo':'1' }, body:JSON.stringify(dados) })
-  .then(r => { if (!r.ok) throw 0; }).catch(() => falha('Não consegui salvar. Tente de novo em instantes.'));
+  .then(r => { if (!r.ok) throw 0; }).catch(() => falha(T('Não consegui salvar. Tente de novo em instantes.')));
 // Antes as tarefas eram separadas por dia, e as pendentes sumiam no dia seguinte.
 function emLista(tarefas) {
   if (Array.isArray(tarefas)) return tarefas;
@@ -401,8 +411,8 @@ function sequencia(n) {
 }
 const quando = (d, n) => {
   const dias = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
-  const nome = dias === 0 ? 'hoje' : dias === 1 ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'numeric' });
-  return `${nome} às ${hora(d)}`;
+  const nome = dias === 0 ? T('hoje') : dias === 1 ? T('amanhã') : d.toLocaleDateString(LOCAL(), { weekday:'long', day:'numeric', month:'numeric' });
+  return T('{0} às {1}', nome, hora(d));
 };
 
 // Mostra as pendentes e as concluídas hoje.
@@ -412,7 +422,7 @@ function desenharLista(onde, lista, redesenhar) {
     const mudar = () => { salvar(); redesenhar(); };
     return el('li', { className:t.feitaEm ? 'feita' : '' },
       el('label', {}, el('input', { type:'checkbox', checked:!!t.feitaEm, onchange() { t.feitaEm = this.checked ? hoje : null; mudar(); } }), el('span', { textContent:t.texto })),
-      el('button', { textContent:'Remover', ariaLabel:'Remover ' + t.texto, onclick() { lista.splice(lista.indexOf(t), 1); mudar(); } }));
+      el('button', { textContent:T('Remover'), ariaLabel:T('Remover {0}', t.texto), onclick() { lista.splice(lista.indexOf(t), 1); mudar(); } }));
   }));
 }
 function desenharTarefas() {
@@ -441,7 +451,7 @@ function desenharDepois() {
   $('distracoes').hidden = emFoco;
   $('novaDistracao').hidden = !emSessao;
   $('dicaAtalho').hidden = !emFoco || !atalho;
-  $('anotadas').textContent = !emFoco || !n ? '' : n === 1 ? '1 anotada. Aparece no intervalo.' : `${n} anotadas. Aparecem no intervalo.`;
+  $('anotadas').textContent = !emFoco || !n ? '' : n === 1 ? T('1 anotada. Aparece no intervalo.') : T('{0} anotadas. Aparecem no intervalo.', n);
   $('anotadas').hidden = !$('anotadas').textContent;
   if (!emFoco) desenharLista($('distracoes'), dados.depois, desenharDepois);
 }
@@ -466,10 +476,10 @@ function desenharParadas(ids, dia) {
   paradasDe = versao;
   // O intervalo pode acabar com você ainda escrevendo.
   if (paradaMudou) { paradaMudou = false; salvar(); }
-  $('paradas').replaceChildren(el('h2', { textContent:'Onde você parou?' }), ...ids.map(id => {
+  $('paradas').replaceChildren(el('h2', { textContent:T('Onde você parou?') }), ...ids.map(id => {
     const antes = dados.paradas[id];
     return el('div', {}, el('label', { htmlFor:'p-' + id, textContent:C.materias[id].nome }),
-      el('input', { type:'text', id:'p-' + id, maxLength:120, placeholder:'Aula 12, minuto 8', value:antes && antes.em === dia ? antes.texto : '',
+      el('input', { type:'text', id:'p-' + id, maxLength:120, placeholder:T('Aula 12, minuto 8'), value:antes && antes.em === dia ? antes.texto : '',
         oninput() {
           const texto = this.value.trim();
           if (texto) dados.paradas[id] = { texto, em:dia }; else if (antes) dados.paradas[id] = antes; else delete dados.paradas[id];
@@ -515,10 +525,11 @@ async function receber(resposta) {
     registrarHistorico();
   }
   controle = novo;
+  if ((C.idioma || 'pt') !== idioma) falarEm(C.idioma || 'pt');
 }
 async function buscar() {
   try { if (!dados) await carregarDados(); await receber(await fetch('/controle')); falha(''); if (planoNovo !== null) await enviarPlano(); perguntarPrivacidade(); }
-  catch { falha('Os controles não estão respondendo. Eles religam sozinhos em até 5 minutos.'); }
+  catch { falha(T('Os controles não estão respondendo. Eles religam sozinhos em até 5 minutos.')); }
 }
 // Devolve o motivo da recusa, ou vazio se deu certo.
 async function postar(rota, corpo) {
@@ -527,7 +538,7 @@ async function postar(rota, corpo) {
     if (!r.ok) return await r.text();
     await receber(r);
     return '';
-  } catch { return 'Nada foi alterado: os controles não estão respondendo.'; }
+  } catch { return T('Nada foi alterado: os controles não estão respondendo.'); }
 }
 async function enviar(pedido) {
   falha(await postar('/acao', pedido));
@@ -536,7 +547,7 @@ async function enviar(pedido) {
 // Toda ação que alivia o bloqueio passa por aqui.
 let aoConfirmar = null;
 function perguntar({ titulo, texto, sim, nao, minutos, acao }) {
-  $('cNao').textContent = nao || 'Não, continuar estudando';
+  $('cNao').textContent = nao || T('Não, continuar estudando');
   $('cTitulo').textContent = titulo;
   $('cSim').textContent = sim;
   $('cMinutos').hidden = !minutos;
@@ -551,18 +562,18 @@ $('cNao').onclick = () => $('confirmar').close();
 $('cSim').onclick = () => { $('confirmar').close(); aoConfirmar(); };
 
 $('pausar').onclick = () => perguntar({
-  titulo:'Você vai pausar se continuar. Tem certeza?', sim:'Sim, pausar', minutos:true,
+  titulo:T('Você vai pausar se continuar. Tem certeza?'), sim:T('Sim, pausar'), minutos:true,
   texto: m => {
     const n = agora(), k = lerControle(n), fim = k.hoje.fim + k.atraso;
-    return `Tudo fica liberado por ${m === 60 ? '1 hora' : m + ' minutos'}. O fim da sessão passa de ${hora(new Date(fim))} para ${hora(new Date(fim + m*MIN))}.`;
+    return T('Tudo fica liberado por {0}. O fim da sessão passa de {1} para {2}.', m === 60 ? T('1 hora') : T('{0} minutos', m), hora(new Date(fim)), hora(new Date(fim + m*MIN)));
   },
   acao: minutos => enviar({ acao:'pausar', minutos })
 });
 $('cancelar').onclick = () => perguntar({
-  titulo:'Você vai cancelar a sessão de hoje. Tem certeza?', sim:'Sim, cancelar sessão',
+  titulo:T('Você vai cancelar a sessão de hoje. Tem certeza?'), sim:T('Sim, cancelar sessão'),
   texto: () => {
     const q = sequencia(agora());
-    return 'Os bloqueios de hoje são desligados e a sessão não conta como feita.' + (q ? ` Sua sequência de ${q} ${q === 1 ? 'sessão' : 'sessões'} será perdida.` : '') + ' Se só precisa de um tempo, pausar resolve.';
+    return [T('Os bloqueios de hoje são desligados e a sessão não conta como feita.'), q && (q === 1 ? T('Sua sequência de 1 sessão será perdida.') : T('Sua sequência de {0} sessões será perdida.', q)), T('Se só precisa de um tempo, pausar resolve.')].filter(Boolean).join(' ');
   },
   acao: () => enviar({ acao:'cancelar' })
 });
@@ -581,8 +592,8 @@ chaveEfeitos.onchange = async () => {
 function textoAgora() {
   const n = agora(), { hoje } = lerControle(n);
   const fim = new Date(+n + controle.momento.duracoes[$('agBlocos').value - 1] * MIN);
-  const troca = hoje && hoje.inicio > n ? ` Ela substitui a sessão de hoje às ${hora(new Date(hoje.inicio))}.` : '';
-  $('agTexto').textContent = `Vai até ${hora(fim)}. Se houver um app bloqueado aberto, você salva antes de ele fechar.${troca}`;
+  const troca = hoje && hoje.inicio > n ? ' ' + T('Ela substitui a sessão de hoje às {0}.', hora(new Date(hoje.inicio))) : '';
+  $('agTexto').textContent = T('Vai até {0}. Se houver um app bloqueado aberto, você salva antes de ele fechar.', hora(fim)) + troca;
 }
 $('iniciar').onclick = () => {
   $('agMateria').replaceChildren(...Object.entries(C.materias).map(([id, m]) => new Option(m.nome, id)));
@@ -604,7 +615,7 @@ const linhas = t => [...new Set(t.split('\n').map(x => x.trim()).filter(Boolean)
 const limparSite = s => s.toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/[\/?#:].*$/, '').replace(/^www\./, '');
 
 function abrirAjustes() {
-  R = { privacidade:C.privacidade ? { ...C.privacidade } : null, foco:C.minutosFoco, pausa:C.minutosPausa, aviso:C.minutosAviso, dias:{},
+  R = { idioma:C.idioma || 'pt', privacidade:C.privacidade ? { ...C.privacidade } : null, foco:C.minutosFoco, pausa:C.minutosPausa, aviso:C.minutosAviso, dias:{},
     materias:Object.entries(C.materias).map(([id, m]) => ({ id, nome:m.nome, link:m.link || '' })),
     bloqueios:C.bloqueios.map(b => ({ ...b, sites:[...new Set(b.sites.map(limparSite))].join('\n'), programas:b.programas.join('\n') })),
     folgas:[...C.folgas], espectro:{ ativo:true, canto:'direito', tamanho:3, som:true, efeitos:true, voz:'abismo', ...C.espectro, volumes:{ geral:100, voz:100, golpe:100, zumbido:50, avanco:100, ...C.espectro?.volumes } } };
@@ -633,15 +644,15 @@ let original = '';
 function conferirMudancas() {
   const mudou = JSON.stringify(montarConfig()) !== original;
   $('salvarAjustes').disabled = !mudou;
-  $('descartar').textContent = mudou ? 'Descartar mudanças' : 'Voltar';
+  $('descartar').textContent = mudou ? T('Descartar mudanças') : T('Voltar');
 }
 for (const tipo of ['input', 'change', 'click']) $('ajustes').addEventListener(tipo, () => { if (R) conferirMudancas(); });
 function erroAjustes(t) { $('erroAjustes').textContent = t; $('erroAjustes').hidden = !t; }
 function fimDoDia(d) {
   const [h, m] = d.inicio.split(':').map(Number), t = h*60 + m + d.blocos.length * (R.foco + R.pausa) - R.pausa;
-  return isNaN(t) ? '' : t >= 1440 ? 'passa da meia-noite' : `até ${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;
+  return isNaN(t) ? '' : t >= 1440 ? T('passa da meia-noite') : T('até {0}', `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`);
 }
-function desenharAjustes() { desenharDias(); desenharRitmo(); desenharMaterias(); desenharBloqueios(); desenharFolgas(); desenharEspectro(); $('pNavegador').checked = !!R.privacidade?.navegador; }
+function desenharAjustes() { $('aIdioma').value = R.idioma; desenharDias(); desenharRitmo(); desenharMaterias(); desenharBloqueios(); desenharFolgas(); desenharEspectro(); $('pNavegador').checked = !!R.privacidade?.navegador; }
 // Toca com os volumes da tela, mesmo antes de salvar. Cada clique traz a próxima frase; ao trocar de voz, repete a mesma, para comparar.
 let previa = null, previaDe = '', frase = -1, vozOuvida = '';
 function volumeDaPrevia() {
@@ -656,7 +667,7 @@ function ouvirEspectro(qual) {
   const falas = ['voz', 'resmungo1', 'resmungo2', 'resmungo3'];
   const arquivo = { golpe:'espada', zumbido:'descanso', avanco:'transicao' }[qual] || `${R.espectro.voz}-${falas[frase]}`;
   previa = new Audio(`/som/${arquivo}.wav`); previaDe = qual; volumeDaPrevia();
-  previa.play().catch(() => erroAjustes('Não consegui tocar este som.'));
+  previa.play().catch(() => erroAjustes(T('Não consegui tocar este som.')));
 }
 function desenharEspectro() {
   const x = R.espectro;
@@ -667,53 +678,54 @@ function desenharEspectro() {
   };
   // Sem os efeitos, sobram a voz e o volume geral.
   const mudo = !x.ativo || !x.som, calado = qual => mudo || !x.efeitos && ['golpe', 'zumbido', 'avanco'].includes(qual);
-  const ouvir = (qual, nome) => el('button', { textContent:'Ouvir', disabled:calado(qual), ariaLabel:`Ouvir ${nome}`, onclick() { ouvirEspectro(qual); } });
+  const ouvir = (qual, nome) => el('button', { textContent:T('Ouvir'), disabled:calado(qual), ariaLabel:T('Ouvir {0}', nome), onclick() { ouvirEspectro(qual); } });
   const volume = (chave, nome) => {
     const n = el('small', { textContent:x.volumes[chave] + '%' });
     return el('div', { className:'linha' }, el('label', { htmlFor:'v-' + chave, textContent:nome }),
       el('input', { type:'range', id:'v-' + chave, min:0, max:100, step:5, value:x.volumes[chave], disabled:calado(chave), oninput() { x.volumes[chave] = Number(this.value); n.textContent = this.value + '%'; volumeDaPrevia(); } }),
       n, ...(chave === 'geral' ? [] : [ouvir(chave, nome)]));
   };
-  const voz = escolha('x-voz', 'Voz', [['abismo', 'Abismo'], ['carrasco', 'Carrasco']], 'voz', String); voz.append(ouvir('voz', 'a voz'));
+  const voz = escolha('x-voz', T('Voz'), [['abismo', T('Abismo')], ['carrasco', T('Carrasco')]], 'voz', String); voz.append(ouvir('voz', T('a voz')));
   $('aEspectro').replaceChildren(
-    el('div', { className:'linha' }, el('label', {}, el('input', { type:'checkbox', checked:x.ativo, onchange() { x.ativo = this.checked; desenharEspectro(); } }), 'Mostrar'),
-      el('label', {}, el('input', { type:'checkbox', checked:x.som, disabled:!x.ativo, onchange() { x.som = this.checked; desenharEspectro(); } }), 'Sons e voz'),
-      el('label', {}, el('input', { type:'checkbox', checked:x.efeitos, disabled:mudo, onchange() { x.efeitos = this.checked; desenharEspectro(); } }), 'Efeitos')),
-    escolha('x-canto', 'Canto', [['direito', 'Direito'], ['esquerdo', 'Esquerdo']], 'canto', String),
-    escolha('x-tamanho', 'Tamanho', [[2, 'Pequeno'], [3, 'Médio'], [4, 'Grande']], 'tamanho', Number),
-    voz, volume('geral', 'Volume geral'), volume('voz', 'Falas'), volume('golpe', 'Golpe'), volume('zumbido', 'Zumbido'), volume('avanco', 'Avanço'));
+    el('div', { className:'linha' }, el('label', {}, el('input', { type:'checkbox', checked:x.ativo, onchange() { x.ativo = this.checked; desenharEspectro(); } }), T('Mostrar')),
+      el('label', {}, el('input', { type:'checkbox', checked:x.som, disabled:!x.ativo, onchange() { x.som = this.checked; desenharEspectro(); } }), T('Sons e voz')),
+      el('label', {}, el('input', { type:'checkbox', checked:x.efeitos, disabled:mudo, onchange() { x.efeitos = this.checked; desenharEspectro(); } }), T('Efeitos'))),
+    escolha('x-canto', T('Canto'), [['direito', T('Direito')], ['esquerdo', T('Esquerdo')]], 'canto', String),
+    escolha('x-tamanho', T('Tamanho'), [[2, T('Pequeno')], [3, T('Médio')], [4, T('Grande')]], 'tamanho', Number),
+    voz, volume('geral', T('Volume geral')), volume('voz', T('Falas')), volume('golpe', T('Golpe')), volume('zumbido', T('Zumbido')), volume('avanco', T('Avanço')));
 }
 function desenharDias() {
-  $('aDias').replaceChildren(...Object.entries(NOMES).map(([id, nome]) => {
+  $('aDias').replaceChildren(...Object.entries(NOMES).map(([id, dia]) => {
+    const nome = T(dia);
     const d = R.dias[id], fim = el('small', { textContent:fimDoDia(d) });
     const marca = el('input', { type:'checkbox', checked:d.ativo, onchange() { d.ativo = this.checked; desenharDias(); } });
     const linha = el('div', { className:'linha', role:'group', ariaLabel:nome }, el('label', {}, marca, nome));
     if (!d.ativo) return linha;
     const inicio = el('input', { type:'time', value:d.inicio, oninput() { d.inicio = this.value; fim.textContent = fimDoDia(d); } });
-    inicio.setAttribute('aria-label', `Início de ${nome}`);
+    inicio.setAttribute('aria-label', T('Início de {0}', nome));
     linha.append(inicio, fim, ...d.blocos.map((b, i) => {
-      const s = el('select', { onchange() { d.blocos[i] = this.value; } }, ...R.materias.map(m => new Option(m.nome || 'Sem nome', m.id)));
-      s.value = b; s.setAttribute('aria-label', `Bloco ${i + 1} de ${nome}`);
+      const s = el('select', { onchange() { d.blocos[i] = this.value; } }, ...R.materias.map(m => new Option(m.nome || T('Sem nome'), m.id)));
+      s.value = b; s.setAttribute('aria-label', T('Bloco {0} de {1}', i + 1, nome));
       return s;
     }));
-    if (d.blocos.length < 8) linha.append(el('button', { className:'sinalzinho', textContent:'+', title:'Mais um bloco', ariaLabel:`Mais um bloco em ${nome}`, onclick() { d.blocos.push(d.blocos[d.blocos.length - 1]); desenharDias(); } }));
-    if (d.blocos.length > 1) linha.append(el('button', { className:'sinalzinho', textContent:'\u2212', title:'Tirar um bloco', ariaLabel:`Tirar um bloco de ${nome}`, onclick() { d.blocos.pop(); desenharDias(); } }));
+    if (d.blocos.length < 8) linha.append(el('button', { className:'sinalzinho', textContent:'+', title:T('Mais um bloco'), ariaLabel:T('Mais um bloco em {0}', nome), onclick() { d.blocos.push(d.blocos[d.blocos.length - 1]); desenharDias(); } }));
+    if (d.blocos.length > 1) linha.append(el('button', { className:'sinalzinho', textContent:'\u2212', title:T('Tirar um bloco'), ariaLabel:T('Tirar um bloco de {0}', nome), onclick() { d.blocos.pop(); desenharDias(); } }));
     return linha;
   }));
 }
 function desenharRitmo() {
-  $('aRitmo').replaceChildren(...[['foco','Foco',1,1439,'minutos por bloco'],['pausa','Intervalo',1,1439,'minutos entre blocos'],['aviso','Aviso',1,60,'minutos antes de começar']].map(([k, nome, min, max, sufixo]) => {
+  $('aRitmo').replaceChildren(...[['foco',T('Foco'),1,1439,T('minutos por bloco')],['pausa',T('Intervalo'),1,1439,T('minutos entre blocos')],['aviso',T('Aviso'),1,60,T('minutos antes de começar')]].map(([k, nome, min, max, sufixo]) => {
     const campo = el('input', { type:'number', id:'r-' + k, min, max, value:R[k], oninput() { R[k] = Math.round(+this.value); desenharDias(); } });
     return el('div', { className:'linha' }, el('label', { htmlFor:'r-' + k, textContent:nome }), campo, el('small', { textContent:sufixo }));
   }));
 }
 function desenharMaterias() {
   $('aMaterias').replaceChildren(...R.materias.map((m, i) => {
-    const nome = el('input', { type:'text', value:m.nome, maxLength:60, placeholder:'Nome', oninput() { m.nome = this.value; desenharDias(); } });
-    const link = el('input', { type:'text', value:m.link, placeholder:'Link da aula (opcional)', oninput() { m.link = this.value.trim(); } });
-    nome.setAttribute('aria-label', 'Nome da matéria'); link.setAttribute('aria-label', `Link de ${m.nome || 'matéria'}`);
+    const nome = el('input', { type:'text', value:m.nome, maxLength:60, placeholder:T('Nome'), oninput() { m.nome = this.value; desenharDias(); } });
+    const link = el('input', { type:'text', value:m.link, placeholder:T('Link da aula (opcional)'), oninput() { m.link = this.value.trim(); } });
+    nome.setAttribute('aria-label', T('Nome da matéria')); link.setAttribute('aria-label', T('Link de {0}', m.nome || T('matéria')));
     const linha = el('div', { className:'linha' }, nome, link);
-    if (R.materias.length > 1) linha.append(el('button', { textContent:'Remover', onclick() {
+    if (R.materias.length > 1) linha.append(el('button', { textContent:T('Remover'), onclick() {
       R.materias.splice(i, 1);
       for (const d of Object.values(R.dias)) d.blocos = d.blocos.map(b => b === m.id ? R.materias[0].id : b);
       desenharMaterias(); desenharDias();
@@ -725,20 +737,20 @@ $('maisMateria').onclick = () => { R.materias.push({ id:novoId('m'), nome:'', li
 
 function desenharBloqueios() {
   $('aBloqueios').replaceChildren(...R.bloqueios.map((b, i) => {
-    const nome = el('input', { type:'text', value:b.nome, maxLength:60, placeholder:'Nome', oninput() { b.nome = this.value; } });
-    nome.setAttribute('aria-label', 'Nome do bloqueio');
-    const sites = el('textarea', { value:b.sites, placeholder:'exemplo.com', spellcheck:false, oninput() { b.sites = this.value; } });
+    const nome = el('input', { type:'text', value:b.nome, maxLength:60, placeholder:T('Nome'), oninput() { b.nome = this.value; } });
+    nome.setAttribute('aria-label', T('Nome do bloqueio'));
+    const sites = el('textarea', { value:b.sites, placeholder:T('exemplo.com'), spellcheck:false, oninput() { b.sites = this.value; } });
     const programas = el('textarea', { value:b.programas, spellcheck:false, oninput() { b.programas = this.value; } });
     // Recolhido mostra só o resumo; abre para editar.
     const quantos = (t, um, varios) => { const n = linhas(t).length; return n ? `${n} ${n === 1 ? um : varios}` : ''; };
-    const resumir = () => [quantos(b.sites, 'site', 'sites'), quantos(b.programas, 'programa', 'programas')].filter(Boolean).join(' e ') + (b.liberadoNaPausa ? ', livre no intervalo' : '');
-    const titulo = el('span', { textContent:b.nome || 'Novo bloqueio' }), detalhe = el('small', { textContent:resumir() });
-    return el('details', { className:'bloqueio', open:!!b.aberto, ontoggle() { b.aberto = this.open; titulo.textContent = b.nome || 'Novo bloqueio'; detalhe.textContent = resumir(); } },
+    const resumir = () => [quantos(b.sites, T('site'), T('sites')), quantos(b.programas, T('programa'), T('programas'))].filter(Boolean).join(T(' e ')) + (b.liberadoNaPausa ? T(', livre no intervalo') : '');
+    const titulo = el('span', { textContent:b.nome || T('Novo bloqueio') }), detalhe = el('small', { textContent:resumir() });
+    return el('details', { className:'bloqueio', open:!!b.aberto, ontoggle() { b.aberto = this.open; titulo.textContent = b.nome || T('Novo bloqueio'); detalhe.textContent = resumir(); } },
       el('summary', {}, titulo, detalhe),
       el('div', { className:'linha' }, nome,
-        el('label', {}, el('input', { type:'checkbox', checked:b.liberadoNaPausa, onchange() { b.liberadoNaPausa = this.checked; } }), 'Livre no intervalo'),
-        el('button', { textContent:'Remover', onclick() { R.bloqueios.splice(i, 1); desenharBloqueios(); } })),
-      el('div', { className:'duas' }, el('label', {}, 'Sites, um por linha', sites), el('label', {}, 'Programas, um por linha', programas)));
+        el('label', {}, el('input', { type:'checkbox', checked:b.liberadoNaPausa, onchange() { b.liberadoNaPausa = this.checked; } }), T('Livre no intervalo')),
+        el('button', { textContent:T('Remover'), onclick() { R.bloqueios.splice(i, 1); desenharBloqueios(); } })),
+      el('div', { className:'duas' }, el('label', {}, T('Sites, um por linha'), sites), el('label', {}, T('Programas, um por linha'), programas)));
   }));
 }
 $('maisBloqueio').onclick = () => { R.bloqueios.push({ id:novoId('b'), nome:'', liberadoNaPausa:false, sites:'', programas:'', aberto:true }); desenharBloqueios(); $('aBloqueios').lastChild.querySelector('input').focus(); };
@@ -760,20 +772,20 @@ const comWww = s => s.split('.').length === 2 ? [s, 'www.' + s] : [s];
 let catalogo = null, apps = [], marcados = new Set(), verTodos = false, procurou = false;
 
 $('escolherApps').onclick = async () => {
-  try { catalogo = catalogo || await (await fetch('/catalogo')).json(); } catch { return erroAjustes('Não consegui abrir a lista de apps.'); }
+  try { catalogo = catalogo || await (await fetch('/catalogo')).json(); } catch { return erroAjustes(T('Não consegui abrir a lista de apps.')); }
   marcados = new Set(); verTodos = procurou = false; $('apBusca').value = '';
-  $('apPergunta').hidden = false; $('apEscolha').hidden = true; $('apProcurar').disabled = false; $('apProcurar').textContent = 'Procurar';
+  $('apPergunta').hidden = false; $('apEscolha').hidden = true; $('apProcurar').disabled = false; $('apProcurar').textContent = T('Procurar');
   $('appsDlg').showModal();
 };
 $('apSem').onclick = () => mostrarApps([]);
 $('apProcurar').onclick = async () => {
-  $('apProcurar').disabled = true; $('apProcurar').textContent = 'Procurando…';
+  $('apProcurar').disabled = true; $('apProcurar').textContent = T('Procurando…');
   let achados = [];
   try {
     const r = await fetch('/instalados', { headers:{ 'X-Modo-Estudo':'1' } });
     if (!r.ok) throw 0;
     achados = await r.json(); procurou = true;
-  } catch { erroAjustes('Não consegui procurar os apps deste PC.'); }
+  } catch { erroAjustes(T('Não consegui procurar os apps deste PC.')); }
   if ($('appsDlg').open) mostrarApps(achados);
 };
 function mostrarApps(instalados) {
@@ -802,24 +814,24 @@ function desenharApps() {
   const linha = a => {
     const c = el('input', { type:'checkbox', checked:a.ja || marcados.has(a.chave), disabled:a.ja, onchange() {
       if (!this.checked) { marcados.delete(a.chave); return contarApps(); }
-      const risco = delicado(a.nome, a.programas), marcar = () => { marcados.add(a.chave); this.checked = true; contarApps(); };
+      const risco = T(delicado(a.nome, a.programas)), marcar = () => { marcados.add(a.chave); this.checked = true; contarApps(); };
       if (!risco) return marcar();
       this.checked = false;
-      perguntar({ titulo:`${a.nome} pode ter ${risco}. Bloquear mesmo assim?`, sim:'Sim, bloquear', nao:'Não, voltar', acao:marcar,
-        texto:() => 'O Modo Estudo não abre nem lê nada dentro dele. Se ele estiver aberto quando a sessão começar, você salva antes de fechar.' });
+      perguntar({ titulo:T('{0} pode ter {1}. Bloquear mesmo assim?', a.nome, risco), sim:T('Sim, bloquear'), nao:T('Não, voltar'), acao:marcar,
+        texto:() => T('O Modo Estudo não abre nem lê nada dentro dele. Se ele estiver aberto quando a sessão começar, você salva antes de fechar.') });
     } });
-    return el('label', { title:a.nome }, c, el('span', { textContent:a.nome }), el('small', { textContent:a.ja ? 'Na lista' : a.tipo && a.instalado ? 'Neste PC' : a.tipo && (procurou || !a.programas.length) ? 'Site' : '' }));
+    return el('label', { title:a.nome }, c, el('span', { textContent:a.nome }), el('small', { textContent:a.ja ? T('Na lista') : a.tipo && a.instalado ? T('Neste PC') : a.tipo && (procurou || !a.programas.length) ? T('Site') : '' }));
   };
   const grupo = (titulo, itens) => itens.length ? [el('h3', { textContent:titulo }), el('div', { className:'grade' }, ...itens.map(linha))] : [];
-  const partes = Object.entries(TIPOS).flatMap(([tipo, titulo]) => grupo(titulo, apps.filter(a => a.tipo === tipo && serve(a)).sort((a, b) => b.instalado - a.instalado)));
+  const partes = Object.entries(TIPOS).flatMap(([tipo, titulo]) => grupo(T(titulo), apps.filter(a => a.tipo === tipo && serve(a)).sort((a, b) => b.instalado - a.instalado)));
   // Quem busca já quer ver tudo.
-  if (verTodos || busca) partes.push(...grupo('Outros apps deste PC', outros.filter(serve)));
-  $('apLista').replaceChildren(...(partes.length ? partes : [el('p', { textContent:'Nada com esse nome. Volte e use “Adicionar manualmente”.' })]));
+  if (verTodos || busca) partes.push(...grupo(T('Outros apps deste PC'), outros.filter(serve)));
+  $('apLista').replaceChildren(...(partes.length ? partes : [el('p', { textContent:T('Nada com esse nome. Volte e use “Adicionar manualmente”.') })]));
   $('apMais').hidden = !outros.length || !!busca;
-  $('apMais').textContent = verTodos ? 'Mostrar menos' : `Mostrar mais ${outros.length} apps deste PC`;
+  $('apMais').textContent = verTodos ? T('Mostrar menos') : T('Mostrar mais {0} apps deste PC', outros.length);
   contarApps();
 }
-function contarApps() { $('apSim').disabled = !marcados.size; $('apSim').textContent = marcados.size > 1 ? `Adicionar ${marcados.size}` : 'Adicionar'; }
+function contarApps() { $('apSim').disabled = !marcados.size; $('apSim').textContent = marcados.size > 1 ? T('Adicionar {0}', marcados.size) : T('Adicionar'); }
 $('apBusca').oninput = desenharApps;
 $('apMais').onclick = () => { verTodos = !verTodos; desenharApps(); };
 $('apNao').onclick = () => $('appsDlg').close();
@@ -852,7 +864,7 @@ $('baixarDados').onclick = async () => {
     const tudo = { configuracoes:await ler('/config.json'), hoje:await ler('/controle'), dados:await ler('/dados') };
     const a = el('a', { href:URL.createObjectURL(new Blob([JSON.stringify(tudo, null, 2)], { type:'application/json' })), download:'modo-estudo-meus-dados.json' });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  } catch { erroAjustes('Não consegui juntar seus dados.'); }
+  } catch { erroAjustes(T('Não consegui juntar seus dados.')); }
 };
 const apagar = tudo => async () => {
   const erro = await postar('/apagar', { tudo });
@@ -860,15 +872,15 @@ const apagar = tudo => async () => {
   if (tudo) localStorage.clear();
   location.reload();
 };
-$('apagarHistorico').onclick = () => perguntar({ titulo:'Apagar tarefas e histórico?', sim:'Sim, apagar', nao:'Não, voltar', acao:apagar(false),
-  texto:() => 'Tarefas, distrações anotadas, planos, sessões feitas e sua sequência somem para sempre. Horários e bloqueios continuam.' });
-$('apagarTudo').onclick = () => perguntar({ titulo:'Apagar tudo?', sim:'Sim, apagar tudo', nao:'Não, voltar', acao:apagar(true),
-  texto:() => 'Além das tarefas e do histórico, seus horários, matérias e bloqueios voltam ao padrão. Não dá para desfazer.' });
+$('apagarHistorico').onclick = () => perguntar({ titulo:T('Apagar tarefas e histórico?'), sim:T('Sim, apagar'), nao:T('Não, voltar'), acao:apagar(false),
+  texto:() => T('Tarefas, distrações anotadas, planos, sessões feitas e sua sequência somem para sempre. Horários e bloqueios continuam.') });
+$('apagarTudo').onclick = () => perguntar({ titulo:T('Apagar tudo?'), sim:T('Sim, apagar tudo'), nao:T('Não, voltar'), acao:apagar(true),
+  texto:() => T('Além das tarefas e do histórico, seus horários, matérias e bloqueios voltam ao padrão. Não dá para desfazer.') });
 
 function desenharFolgas() {
   $('aFolgas').replaceChildren(...R.folgas.map((f, i) => el('div', { className:'linha' },
-    el('span', { textContent:new Date(f + 'T12:00').toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long', year:'numeric' }) }),
-    el('button', { textContent:'Remover', onclick() { R.folgas.splice(i, 1); desenharFolgas(); } }))));
+    el('span', { textContent:new Date(f + 'T12:00').toLocaleDateString(LOCAL(), { weekday:'long', day:'numeric', month:'long', year:'numeric' }) }),
+    el('button', { textContent:T('Remover'), onclick() { R.folgas.splice(i, 1); desenharFolgas(); } }))));
 }
 $('maisFolga').onclick = () => {
   const v = $('novaFolga').value;
@@ -879,7 +891,7 @@ function montarConfig() {
   const agenda = {}, materias = {};
   for (const d in R.dias) if (R.dias[d].ativo) agenda[d] = { inicio:R.dias[d].inicio, blocos:R.dias[d].blocos };
   for (const m of R.materias) materias[m.id] = { nome:m.nome.trim(), link:m.link };
-  return { minutosFoco:R.foco, minutosPausa:R.pausa, minutosAviso:R.aviso, espectro:R.espectro, agenda, folgas:R.folgas, materias, ...(R.privacidade ? { privacidade:R.privacidade } : {}),
+  return { idioma:R.idioma, minutosFoco:R.foco, minutosPausa:R.pausa, minutosAviso:R.aviso, espectro:R.espectro, agenda, folgas:R.folgas, materias, ...(R.privacidade ? { privacidade:R.privacidade } : {}),
     bloqueios:R.bloqueios.map(b => ({ id:b.id, nome:b.nome.trim(), liberadoNaPausa:b.liberadoNaPausa,
       programas:linhas(b.programas).map(p => p.replace(/\.exe$/i, '')), sites:[...new Set(linhas(b.sites).map(limparSite))] })) };
 }
@@ -904,10 +916,10 @@ $('salvarAjustes').onclick = async () => {
   conferindo = true;
   try { depois = (await (await fetch('/conferir', { method:'POST', headers:{ 'X-Modo-Estudo':'1' }, body:JSON.stringify(nova) })).json()).emSessao; } catch {}
   conferindo = false;
-  if (antes) perguntar({ titulo:'Você vai mudar as configurações no meio da sessão. Tem certeza?', sim:'Sim, salvar', nao:'Não, voltar',
-    texto:() => depois ? 'As mudanças valem em poucos segundos, inclusive nos bloqueios.' : 'Com o novo horário, a sessão atual termina agora e tudo é liberado.', acao:gravar });
-  else if (depois) perguntar({ titulo:'A sessão começa assim que você salvar. Tem certeza?', sim:'Sim, salvar e começar', nao:'Não, voltar',
-    texto:() => 'Pelo novo horário, você já estaria estudando. Se houver um app bloqueado aberto, você salva antes de ele fechar.', acao:gravar });
+  if (antes) perguntar({ titulo:T('Você vai mudar as configurações no meio da sessão. Tem certeza?'), sim:T('Sim, salvar'), nao:T('Não, voltar'),
+    texto:() => depois ? T('As mudanças valem em poucos segundos, inclusive nos bloqueios.') : T('Com o novo horário, a sessão atual termina agora e tudo é liberado.'), acao:gravar });
+  else if (depois) perguntar({ titulo:T('A sessão começa assim que você salvar. Tem certeza?'), sim:T('Sim, salvar e começar'), nao:T('Não, voltar'),
+    texto:() => T('Pelo novo horário, você já estaria estudando. Se houver um app bloqueado aberto, você salva antes de ele fechar.'), acao:gravar });
   else gravar();
 };
 
@@ -917,17 +929,17 @@ function desenharItens(k, fase) {
   if (versao === itensDe) return;
   itensDe = versao;
   const ativos = C.bloqueios.filter(b => !k.liberados.includes(b.id) && !(fase === 'pausa' && b.liberadoNaPausa)).length;
-  $('resumoBlocos').textContent = ativos === 1 ? '1 bloqueio ativo' : `${ativos} bloqueios ativos`;
+  $('resumoBlocos').textContent = ativos === 1 ? T('1 bloqueio ativo') : T('{0} bloqueios ativos', ativos);
   $('itens').replaceChildren(...C.bloqueios.map(b => {
     const li = document.createElement('li'), nome = document.createElement('span'), estado = document.createElement('small'), botao = document.createElement('button');
     const livre = k.liberados.includes(b.id), noIntervalo = !livre && fase === 'pausa' && b.liberadoNaPausa;
     nome.textContent = b.nome;
-    estado.textContent = 'Livre no intervalo';
-    botao.textContent = livre ? 'Bloquear' : 'Desbloquear';
+    estado.textContent = T('Livre no intervalo');
+    botao.textContent = livre ? T('Bloquear') : T('Desbloquear');
     botao.setAttribute('aria-label', `${botao.textContent} ${b.nome}`);
     botao.onclick = () => livre ? enviar({ acao:'bloquear', item:b.id }) : perguntar({
-      titulo:`Você vai desbloquear ${b.nome}. Tem certeza?`, sim:'Sim, desbloquear',
-      texto: () => `${b.nome} fica liberado até o fim da sessão de hoje. Os outros bloqueios continuam.`,
+      titulo:T('Você vai desbloquear {0}. Tem certeza?', b.nome), sim:T('Sim, desbloquear'),
+      texto: () => T('{0} fica liberado até o fim da sessão de hoje. Os outros bloqueios continuam.', b.nome),
       acao: () => enviar({ acao:'desbloquear', item:b.id })
     });
     li.className = livre ? 'livre' : '';
@@ -967,7 +979,7 @@ function atualizar() {
   // Estudou depois de marcar "Não estudei": a sessão nova pode ser registrada.
   if (parte && dados.sessoes[hoje.chave] === false) { delete dados.sessoes[hoje.chave]; salvar(); }
   document.body.dataset.fase = k.pausada ? 'pausa' : parte ? parte.fase : 'fora';
-  $('data').textContent = n.toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' });
+  $('data').textContent = n.toLocaleDateString(LOCAL(), { weekday:'long', day:'numeric', month:'long' });
   $('tempo').classList.toggle('texto', !parte);
 
   $('tempo').classList.remove('longo');
@@ -977,17 +989,17 @@ function atualizar() {
     const relogio = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
     const m = C.materias[parte.id];
     const abertos = (controle.abertos || []).join(', ');
-    $('rotulo').textContent = k.esperando ? 'O foco começa quando você fechar' : `${k.pausada ? 'Pausa' : parte.fase === 'foco' ? 'Foco' : 'Intervalo'} até ${hora(new Date(fimParte))}`;
-    $('materia').textContent = k.esperando ? abertos || m.nome : parte.fase === 'foco' && !k.pausada ? m.nome : `Depois: ${m.nome}`;
+    $('rotulo').textContent = k.esperando ? T('O foco começa quando você fechar') : T(k.pausada ? 'Pausa até {0}' : parte.fase === 'foco' ? 'Foco até {0}' : 'Intervalo até {0}', hora(new Date(fimParte)));
+    $('materia').textContent = k.esperando ? abertos || m.nome : parte.fase === 'foco' && !k.pausada ? m.nome : T('Depois: {0}', m.nome);
     $('tempo').textContent = relogio;
     $('tempo').classList.toggle('longo', relogio.length > 5);
-    document.title = k.esperando ? 'Esperando - Modo Estudo' : `${relogio} ${m.nome} - Modo Estudo`;
+    document.title = k.esperando ? T('Esperando - Modo Estudo') : `${relogio} ${m.nome} - Modo Estudo`;
     $('abrir').hidden = !m.link || k.pausada || k.esperando || parte.fase === 'pausa';
-    if (m.link) { $('abrir').href = m.link; $('abrir').textContent = 'Abrir aula'; }
+    if (m.link) { $('abrir').href = m.link; $('abrir').textContent = T('Abrir aula'); }
   } else {
-    $('rotulo').textContent = canceladaAgora ? 'Sessão cancelada' : fechar ? 'Sessão encerrada' : 'Próxima sessão';
-    $('materia').textContent = canceladaAgora || fechar ? '' : prox ? C.materias[prox.partes[0].id].nome : 'Nada agendado';
-    $('tempo').textContent = canceladaAgora || fechar ? 'Tudo liberado' : prox ? quando(new Date(prox.inicio), n) : '';
+    $('rotulo').textContent = canceladaAgora ? T('Sessão cancelada') : fechar ? T('Sessão encerrada') : T('Próxima sessão');
+    $('materia').textContent = canceladaAgora || fechar ? '' : prox ? C.materias[prox.partes[0].id].nome : T('Nada agendado');
+    $('tempo').textContent = canceladaAgora || fechar ? T('Tudo liberado') : prox ? quando(new Date(prox.inicio), n) : '';
     document.title = 'Modo Estudo';
     $('abrir').hidden = true;
   }
@@ -1019,7 +1031,7 @@ function atualizar() {
   if (document.activeElement !== $('plano') && $('plano').value !== plano) $('plano').value = plano;
   const parada = parte && parte.fase === 'foco' && !k.pausada && dados.paradas[parte.id];
   $('parada').hidden = !parada;
-  $('parada').textContent = parada ? `Você parou em: ${parada.texto}` : '';
+  $('parada').textContent = parada ? T('Você parou em: {0}', parada.texto) : '';
   desenharParadas(fechar ? hoje.partes.map(p => p.id) : parte && parte.fase === 'pausa' ? [hoje.partes[hoje.partes.indexOf(parte) - 1].id] : [], dia);
   $('planoFim').hidden = !plano;
   $('planoTexto').textContent = plano;
@@ -1040,14 +1052,14 @@ function atualizar() {
   $('efeitos').hidden = !parte || !C.espectro?.ativo;
   if (!chaveEfeitos.disabled) chaveEfeitos.checked = C.espectro?.som !== false && C.espectro?.efeitos !== false;
   if (parte) desenharItens(k, parte.fase);
-  const abertos = parte && !k.pausada ? controle.abertos || [] : [], salvar = !abertos.length ? '' : k.esperando ? 'Salve o que precisar antes. Nada fecha sem o seu sim.' : `Ainda aberto: ${abertos.join(', ')}. Salve o que precisar; nada fecha sem o seu sim.`;
+  const abertos = parte && !k.pausada ? controle.abertos || [] : [], salvar = !abertos.length ? '' : k.esperando ? T('Salve o que precisar antes. Nada fecha sem o seu sim.') : T('Ainda aberto: {0}. Salve o que precisar; nada fecha sem o seu sim.', abertos.join(', '));
   $('aFechar').hidden = !salvar;
   if ($('aFecharTexto').textContent !== salvar) $('aFecharTexto').textContent = salvar;
   const q = sequencia(n);
-  $('sequencia').textContent = q ? `${q} ${q === 1 ? 'sessão seguida' : 'sessões seguidas'}` : '';
+  $('sequencia').textContent = q ? T(q === 1 ? '{0} sessão seguida' : '{0} sessões seguidas', q) : '';
   $('sequencia').hidden = !q;
   $('abrirHistorico').hidden = !diasRegistrados().length;
-  $('proxima').textContent = prox && (parte || fechar || canceladaAgora) ? `Próxima: ${quando(new Date(prox.inicio), n)}` : '';
+  $('proxima').textContent = prox && (parte || fechar || canceladaAgora) ? T('Próxima: {0}', quando(new Date(prox.inicio), n)) : '';
 }
 // A sessão só conta quando você confirma que estudou.
 function registrar(resultado) {
@@ -1065,11 +1077,11 @@ function diasRegistrados() {
 $('abrirHistorico').onclick = () => {
   $('registros').replaceChildren(...diasRegistrados().slice(0, 90).map(k => {
     const feitas = dados.tarefas.filter(t => t.feitaEm === k).map(t => t.texto), { nota, plano, planoFeito } = dados.sessoes[k] || {};
-    const li = el('li', {}, el('time', { dateTime:k, textContent:new Date(k + 'T12:00').toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' }) }));
-    if (plano) li.append(el('p', { textContent:`${planoFeito ? 'Terminou' : 'Planejou'}: ${plano}` }));
+    const li = el('li', {}, el('time', { dateTime:k, textContent:new Date(k + 'T12:00').toLocaleDateString(LOCAL(), { weekday:'long', day:'numeric', month:'long' }) }));
+    if (plano) li.append(el('p', { textContent:T(planoFeito ? 'Terminou: {0}' : 'Planejou: {0}', plano) }));
     if (nota) li.append(el('p', { textContent:nota }));
-    if (feitas.length) li.append(el('p', { className:'feitas', textContent:'Concluiu: ' + feitas.join(', ') }));
-    if (!plano && !nota && !feitas.length) li.append(el('p', { className:'feitas', textContent:'Sessão feita, sem anotações' }));
+    if (feitas.length) li.append(el('p', { className:'feitas', textContent:T('Concluiu: {0}', feitas.join(', ')) }));
+    if (!plano && !nota && !feitas.length) li.append(el('p', { className:'feitas', textContent:T('Sessão feita, sem anotações') }));
     return li;
   }));
   $('historicoDlg').showModal();
@@ -1077,7 +1089,8 @@ $('abrirHistorico').onclick = () => {
 $('hFechar').onclick = () => $('historicoDlg').close();
 
 $('cheia').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-const nomear = (id, nome) => { $(id).title = nome; $(id).setAttribute('aria-label', nome); };
+const nomes = {};   // guarda a chave, para trocar de idioma depois
+const nomear = (id, nome, valor) => { nomes[id] = [nome, valor]; const t = T(nome, valor && T(valor)); $(id).title = t; $(id).setAttribute('aria-label', t); };
 document.onfullscreenchange = () => {
   nomear('cheia', document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia');
   $('expandir').hidden = !!document.fullscreenElement;
@@ -1092,8 +1105,8 @@ if (janela) {
   $('expandir').onclick = pedir('expandir');
   $('fechar').onclick = () => {
     if (!C || !dados || !emSessao()) { janela.postMessage('fechar'); return; }
-    perguntar({ titulo:'Fechar a janela não encerra a sessão. Fechar mesmo assim?', sim:'Sim, fechar janela',
-      texto:() => 'O tempo e os bloqueios continuam em segundo plano. Para parar, use Pausar ou Cancelar.', acao:pedir('fechar') });
+    perguntar({ titulo:T('Fechar a janela não encerra a sessão. Fechar mesmo assim?'), sim:T('Sim, fechar janela'),
+      texto:() => T('O tempo e os bloqueios continuam em segundo plano. Para parar, use Pausar ou Cancelar.'), acao:pedir('fechar') });
   };
   janela.addEventListener('message', e => {
     if (e.data.startsWith('distracao:')) { anotar(e.data.slice(10)); return; }
@@ -1214,7 +1227,7 @@ function tocar(id) {
   calar(); clearTimeout(preparo);
   const s = SONS[id];
   $('som').classList.toggle('ligado', !!s);
-  nomear('som', s ? 'Som de fundo: ' + s.nome : 'Som de fundo');
+  s ? nomear('som', 'Som de fundo: {0}', s.nome) : nomear('som', 'Som de fundo');
   if (!s) return;
   audio.resume();
   // Gerar leva cerca de um segundo: primeiro a tela mostra a escolha.
@@ -1240,6 +1253,36 @@ $('volume').oninput = e => {
 $('sons').addEventListener('beforetoggle', () => {
   $('sons').style.right = Math.max(12, document.documentElement.clientWidth - $('som').getBoundingClientRect().right - 95) + 'px';
 });
+// ---------- Idioma ----------
+// Os textos fixos da página, anotados antes de qualquer dado seu aparecer: só eles são trocados aqui. O resto se redesenha.
+const fixos = [];
+for (const passo = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); passo.nextNode();) {
+  const no = passo.currentNode, texto = no.nodeValue.trim();
+  if (texto in INGLES && !no.parentElement.closest('script')) { const [antes, depois] = no.nodeValue.split(texto); fixos.push(() => { no.nodeValue = antes + T(texto) + depois; }); }
+}
+for (const x of document.querySelectorAll('[aria-label],[title],[placeholder]')) for (const a of ['aria-label', 'title', 'placeholder']) {
+  const texto = x.getAttribute(a);
+  if (texto in INGLES) fixos.push(() => x.setAttribute(a, T(texto)));
+}
+function falarEm(novo) {
+  idioma = novo;
+  document.documentElement.lang = novo === 'en' ? 'en' : 'pt-BR';
+  fixos.forEach(f => f());
+  for (const [id, n] of Object.entries(nomes)) nomear(id, ...n);
+  // O botão fala o idioma para o qual ele troca, para quem não entende o atual.
+  const b = $('idioma'), outro = novo === 'en' ? ['PT', 'Mudar para português', 'pt-BR'] : ['EN', 'Switch to English', 'en'];
+  b.textContent = outro[0]; b.title = outro[1]; b.lang = outro[2]; b.setAttribute('aria-label', outro[1]);
+  itensDe = depoisDe = paradasDe = tarefasDe = '';
+  // Com as configurações abertas, o rascunho continua como estava, só no outro idioma.
+  if (R) {
+    R.idioma = novo; original = JSON.stringify({ ...JSON.parse(original), idioma:novo });
+    desenharAjustes(); conferirMudancas();
+  }
+  atualizar();
+}
+$('idioma').onclick = async () => { const erro = await postar('/acao', { acao:'idioma', idioma:idioma === 'en' ? 'pt' : 'en' }); falha(erro); erroAjustes(erro); };
+$('aIdioma').onchange = e => { R.idioma = e.target.value; };
+falarEm(idioma);
 buscar().then(atualizar);
 setInterval(atualizar, 500);
 setInterval(buscar, 3000);

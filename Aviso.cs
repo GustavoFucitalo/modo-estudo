@@ -83,7 +83,7 @@ class Aviso : Form
             areaCampo = new Rectangle(margem, y, util, Px(46));
             y += Px(46);
             campo = new TextBox();
-            PrepararCampo(campo, areaCampo, fonteTexto, "O que você quer terminar hoje?", Px(14));
+            PrepararCampo(campo, areaCampo, fonteTexto, Idioma.T("O que você quer terminar hoje?"), Px(14));
             // O aviso não toma o teclado sozinho: só quando você clica para escrever.
             campo.MouseDown += delegate { ReceberTeclado(); };
             campo.TextChanged += delegate { Invalidate(areaBotao); };
@@ -141,7 +141,7 @@ class Aviso : Form
     void Confirmar()
     {
         if (portaFechar > 0 ? Enviar(portaFechar, new { acao = "fechar" }) : GuardarPlano()) { saindo = true; return; }
-        texto = portaFechar > 0 ? "Não consegui fechar. Feche você mesmo, por favor." : "Não consegui guardar o plano. Tente de novo.";
+        texto = portaFechar > 0 ? Idioma.T("Não consegui fechar. Feche você mesmo, por favor.") : Idioma.T("Não consegui guardar o plano. Tente de novo.");
         Invalidate();
     }
 
@@ -288,8 +288,8 @@ class Aviso : Form
             using (var meioAMeio = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 g.FillPath(cor, forma);
-                if (portaFechar > 0) using (var letra = new SolidBrush(sobreDepois ? Claro : Suave)) g.DrawString("Vou salvar antes", fonteBotao, letra, areaDepois, meioAMeio);
-                g.DrawString(portaFechar > 0 ? "Pode fechar" : campo != null && campo.Text.Trim() != "" ? "Guardar plano" : "Entendi", fonteBotao, escuro, areaBotao, meioAMeio);
+                if (portaFechar > 0) using (var letra = new SolidBrush(sobreDepois ? Claro : Suave)) g.DrawString(Idioma.T("Vou salvar antes"), fonteBotao, letra, areaDepois, meioAMeio);
+                g.DrawString(portaFechar > 0 ? Idioma.T("Pode fechar") : campo != null && campo.Text.Trim() != "" ? Idioma.T("Guardar plano") : Idioma.T("Entendi"), fonteBotao, escuro, areaBotao, meioAMeio);
             }
         }
         else

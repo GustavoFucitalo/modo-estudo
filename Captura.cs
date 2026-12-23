@@ -30,7 +30,7 @@ class Captura : Form
         this.guardar = guardar;
         janelaAnterior = GetForegroundWindow();
 
-        Text = "Anotar para depois";
+        Text = Idioma.T("Anotar para depois");
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -47,7 +47,7 @@ class Captura : Form
         fundoComLuz = Aviso.Iluminar(Width, Height);
 
         areaCampo = new Rectangle(Px(28), Px(28), Width - Px(56), Px(46));
-        Aviso.PrepararCampo(campo, areaCampo, fonteCampo, "Anotar para depois", Px(14));
+        Aviso.PrepararCampo(campo, areaCampo, fonteCampo, Idioma.T("Anotar para depois"), Px(14));
         campo.KeyDown += (o, e) =>
         {
             if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.Escape) return;
@@ -89,7 +89,7 @@ class Captura : Form
     {
         e.Graphics.DrawImageUnscaled(fundoComLuz, 0, 0);
         using (var cor = new SolidBrush(campo.BackColor)) e.Graphics.FillRectangle(cor, areaCampo);
-        TextRenderer.DrawText(e.Graphics, "Enter guarda. Esc volta sem guardar.", fonteDica, new Point(Px(26), Px(88)), Aviso.Suave);
+        TextRenderer.DrawText(e.Graphics, Idioma.T("Enter guarda. Esc volta sem guardar."), fonteDica, new Point(Px(26), Px(88)), Aviso.Suave);
     }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

@@ -1,5 +1,5 @@
 ﻿# Horários, fases, validações e escrita no hosts. Usa só uma cópia temporária.
-$d = Join-Path $env:TEMP ("modo-estudo-teste-" + [guid]::NewGuid().ToString("N")); $null = New-Item -ItemType Directory $d; foreach ($a in "comum.ps1", "avisos.ps1", "painel.html") { Copy-Item "$PSScriptRoot\\..\\$a" $d }; Copy-Item "$PSScriptRoot\config.json" $d
+$d = Join-Path $env:TEMP ("modo-estudo-teste-" + [guid]::NewGuid().ToString("N")); $null = New-Item -ItemType Directory $d; foreach ($a in "comum.ps1", "avisos.ps1", "painel.html", "ingles.json") { Copy-Item "$PSScriptRoot\\..\\$a" $d }; Copy-Item "$PSScriptRoot\config.json" $d
 . "$d\comum.ps1"; $script:ok=0; $script:ruim=@()
 function Ver($n,$a,$b){ if("$a" -ceq "$b"){$script:ok++}else{$script:ruim+="FALHOU ${n}: veio [$a], esperado [$b]"} }
 $base=[IO.File]::ReadAllText("$d\config.json"); function Novo { $base|ConvertFrom-Json }
@@ -39,6 +39,19 @@ $h=[datetime]"${s}07:20"; $k=New-Controle $h; $m=Get-Momento $c $h $k; Ver 'mome
 $k.esperandoDesde=ConvertTo-Ms ([datetime]"${s}07:00"); $m=Get-Momento $c $h $k; Ver 'momento: espera para sem prazo' "$($m.relogio.parado -eq $m.hoje.inicio) [$($m.relogio.ate)]" 'True []'
 $k=New-Controle $h; $k.pausadaDesde=(ConvertTo-Ms $h)-60000; $k.pausaAte=$k.pausadaDesde+300000; $m=Get-Momento $c $h $k; Ver 'momento: pausa tem prazo' "$($m.relogio.parado -eq $k.pausadaDesde) $($m.relogio.ate -eq $k.pausaAte) $($m.relogio.atraso)" 'True True 300000'
 Ver 'momento: folga' ([string](Get-Momento $c ([datetime]'2026-12-25 07:10') (New-Controle ([datetime]'2026-12-25'))).hoje) ''
+# Idioma: a tradução funciona, cai no português quando falta e cobre todas as frases do código.
+Ver 'portugues por padrao' (T 'Voltar') 'Voltar'; Set-Idioma ([pscustomobject]@{idioma='en'}); Ver 'ingles' (T 'Voltar') 'Back'; Ver 'ingles com valor' (T 'Foco até {0}' '10:30') 'Focus until 10:30'; Ver 'sem traducao: portugues' (T 'Frase {0} nova' 'x{1}') 'Frase x{1} nova'
+$x=Novo; $x.minutosFoco=0; Ver 'erro em ingles' (Test-Config $x) 'Focus needs at least 1 minute.'; $x=Novo; $x|Add-Member idioma 'fr'; Ver 'idioma desconhecido' (Test-Config $x) 'Unknown language.'
+$f=Get-ConfigFabrica "$PSScriptRoot\..\config.json" 'en'|ConvertFrom-Json; Ver 'fabrica em ingles' "$($f.idioma) $($f.materias.materia1.nome) [$(Test-Config $f)]" 'en Subject 1 []'; Set-Idioma $null; Ver 'volta ao portugues' (T 'Voltar') 'Voltar'
+Add-Type -AssemblyName System.Web.Extensions; $dic=(New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText("$PSScriptRoot\..\ingles.json",[Text.Encoding]::UTF8)); $faltam=@()
+foreach($a in 'comum.ps1','avisos.ps1','Instalar.ps1','Desinstalar.ps1','Liberar.ps1','Compilar.ps1','painel.html','Aviso.cs','Bandeja.cs','Captura.cs','ModoEstudo.cs'){ $fonte=[IO.File]::ReadAllText("$PSScriptRoot\..\$a",[Text.Encoding]::UTF8) -replace '(?m)^\s*(#|//).*$',''
+ $faltam+=@([regex]::Matches($fonte,"(?:\bT\s*\(\s*|\bT )(?:[^'`"()\r\n]*\? *)?(['`"])((?:(?!\1).)+)\1(?:(?: *: *(?:[^'`"()\r\n]*\? *)?)(['`"])((?:(?!\3).)+)\3)*")|ForEach-Object{ @($_.Groups[2].Value)+@($_.Groups[4].Captures|ForEach-Object{$_.Value}) }|Where-Object{$_ -and -not $dic.ContainsKey($_)}) }
+$pagina=([IO.File]::ReadAllText("$PSScriptRoot\..\painel.html",[Text.Encoding]::UTF8) -split '<body>')[1] -split '<script>'; $fixo=$pagina[0] -replace '(?s)<svg.*?</svg>',''
+$faltam+=@(@([regex]::Matches($fixo,'>([^<>]+)<')|ForEach-Object{$_.Groups[1].Value.Trim()})+@([regex]::Matches($fixo,'(?:aria-label|title|placeholder)="([^"]+)"')|ForEach-Object{$_.Groups[1].Value})|Where-Object{$_ -match '[a-zA-Z]{3}' -and $_ -notin 'Português','English','5 min','15 min','30 min' -and -not $dic.ContainsKey($_)})
+foreach($bloco in 'NOMES','TIPOS','DELICADOS'){ $trecho=[regex]::Match($pagina[1],"(?s)const $bloco = .*?;\r?\n").Value; $faltam+=@([regex]::Matches($trecho,"(?:/i, |:)'([^']+)'")|ForEach-Object{$_.Groups[1].Value}|Where-Object{-not $dic.ContainsKey($_)}) }
+$faltam+=@([regex]::Matches($pagina[1],"nome:'([^']+)', segundos")|ForEach-Object{$_.Groups[1].Value}|Where-Object{-not $dic.ContainsKey($_)})
+Ver 'todas as frases tem traducao' (($faltam|Sort-Object -Unique) -join ' | ') ''
+$marcas=@($dic.Keys|Where-Object{ $k=$_; (([regex]::Matches($k,'\{\d\}')|ForEach-Object Value|Sort-Object) -join '') -ne (([regex]::Matches($dic[$k],'\{\d\}')|ForEach-Object Value|Sort-Object) -join '') }); Ver 'valores conferem na traducao' ($marcas -join ' | ') ''
 "REGRAS: $ok passaram, $($ruim.Count) falharam"; $ruim
 Remove-Item -LiteralPath $d -Recurse
 exit $ruim.Count

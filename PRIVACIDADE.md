@@ -1,12 +1,14 @@
 # Privacidade
 
+[English](PRIVACY.md) | **Português**
+
 O Modo Estudo funciona só no seu computador. Ele não tem conta, servidor, anúncio nem rastreamento, e o autor não recebe nenhum dado seu. Este texto segue os princípios da LGPD (Lei 13.709/2018): finalidade, necessidade, transparência e segurança.
 
 ## O que ele guarda
 
 | Dado | Para quê | Onde | Até quando |
 |---|---|---|---|
-| Horários, matérias, folgas, bloqueios e preferências | Montar as sessões | `%ProgramData%\ModoEstudo\config.json` | Até você apagar |
+| Horários, matérias, folgas, bloqueios e preferências, inclusive o idioma | Montar as sessões | `%ProgramData%\ModoEstudo\config.json` | Até você apagar |
 | Pausas, cancelamento e plano do dia | Controlar a sessão | `%ProgramData%\ModoEstudo\controle.json` | Vale por um dia e é trocado no próximo uso |
 | Tarefas, anotações, histórico e onde você parou | Mostrar no app | `%ProgramData%\ModoEstudo\dados.json` | Até você apagar |
 | Programas que o bloqueio fechou, com horário | Avisar o Espectro e achar falhas | `bloqueio.log`, na pasta do app | Só o dia de hoje |

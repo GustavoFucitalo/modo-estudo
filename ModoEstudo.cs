@@ -157,7 +157,7 @@ class Janela : Form
             }
             catch (Exception erro)
             {
-                espera.Text = "Não foi possível abrir a janela.\n" + erro.Message;
+                espera.Text = Idioma.T("Não foi possível abrir a janela.") + "\n" + erro.Message;
             }
         };
         FormClosed += delegate { registro.Unregister(null); fim.Unregister(null); };
@@ -188,7 +188,7 @@ class Janela : Form
             }
             else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
             {
-                espera.Text = "Conectando ao Modo Estudo…\nEle religa sozinho em até 5 minutos.";
+                espera.Text = Idioma.T("Conectando ao Modo Estudo…") + "\n" + Idioma.T("Ele religa sozinho em até 5 minutos.");
                 tentar.Start();
             }
         };

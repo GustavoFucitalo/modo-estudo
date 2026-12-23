@@ -1,9 +1,12 @@
 # Como usar o Modo Estudo
 
+[English](HOW-TO-USE.md) | **Português**
+
 Guia para quem vai estudar com o app. Para mexer no código, veja [AGENTS.md](AGENTS.md).
 
 - [Instalar](#instalar)
 - [Primeiros passos](#primeiros-passos)
+- [Idioma](#idioma)
 - [Uma sessão, do início ao fim](#uma-sessão-do-início-ao-fim)
 - [Apps abertos quando o foco começa](#apps-abertos-quando-o-foco-começa)
 - [Pausar, desbloquear e cancelar](#pausar-desbloquear-e-cancelar)
@@ -40,6 +43,17 @@ Guia para quem vai estudar com o app. Para mexer no código, veja [AGENTS.md](AG
 4. Clique em **Salvar**.
 
 Para estudar fora do horário marcado, use **Estudar agora**: escolha a matéria e quantos blocos quer fazer.
+
+## Idioma
+
+O app funciona em português e em inglês. Há dois jeitos de trocar:
+
+- **No alto da janela:** clique em **EN** ou **PT**. O botão mostra o idioma para o qual ele troca, e a mudança é imediata.
+- **Em Configurações, Idioma:** escolha e clique em **Salvar**.
+
+O idioma vale para a janela, os avisos e o ícone perto do relógio. Trocar não para a sessão. Os nomes que você deu a matérias, tarefas e bloqueios ficam como você escreveu, e o Espectro sempre fala inglês.
+
+Uma instalação nova começa em português se o Windows estiver em português, e em inglês nos outros casos. Quem já usava o app continua em português até trocar.
 
 ## Uma sessão, do início ao fim
 
@@ -104,6 +118,7 @@ Você manda no app. O que alivia o bloqueio só pede uma confirmação.
 
 | Parte | O que dá para mudar |
 |---|---|
+| Idioma | Português ou inglês |
 | Horários | Dias, hora de início e a matéria de cada bloco, até 8 por dia |
 | Folgas | Datas sem sessão |
 | Duração | Foco e intervalo a partir de 1 minuto. O aviso vai de 1 a 60 minutos antes. A sessão não pode passar da meia-noite |

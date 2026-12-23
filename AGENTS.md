@@ -1,6 +1,6 @@
 # Modo Estudo: guia para quem (ou qual IA) for mexer no código
 
-App de Windows que organiza sessões de estudo, bloqueia distrações e tem um personagem em pixel art, o Espectro. Tudo roda localmente. O dono do projeto fala português: responda e escreva a interface em pt-BR. Só as falas do Espectro são em inglês.
+App de Windows que organiza sessões de estudo, bloqueia distrações e tem um personagem em pixel art, o Espectro. Tudo roda localmente. O dono do projeto fala português: responda em pt-BR. A interface existe em português e em inglês (veja [Idioma](#idioma)); as falas do Espectro são sempre em inglês.
 
 ## Tecnologias
 - **C# 5 / .NET Framework 4.8** (WinForms, WebView2): `*.cs`. Compilado pelo `csc.exe` que vem no Windows. Não use sintaxe mais nova (`$""`, `?.`, `nameof`, `out var`).
@@ -24,6 +24,7 @@ App de Windows que organiza sessões de estudo, bloqueia distrações e tem um p
 | `Uso.cs` | Lê o endereço do navegador (UI Automation), tira de site bloqueado, nota uso do que foi desbloqueado |
 | `ferramentas/` | `sons.pl` gera os efeitos; `voz/` gera as falas |
 | `config.json` | Configuração de fábrica, com exemplos neutros e **sem bloqueios** |
+| `ingles.json`, `Idioma.cs` | Tradução da interface; a parte em C# que a lê |
 | `catalogo.json` | Apps e sites que costumam distrair, mostrados primeiro em "Escolher apps e sites" |
 | `Compilar.ps1`, `Instalar.ps1`, `Desinstalar.ps1`, `Liberar.ps1` | Compilar, instalar, remover, saída de emergência |
 
@@ -50,8 +51,18 @@ Dados do usuário: `%ProgramData%\ModoEstudo\` (`config.json`, `controle.json` d
 - Espectro desligado nas configurações fica invisível (`oculto`), mas continua tirando dos sites.
 - Botão esquerdo no Espectro abre o app; direito o afasta por 10 s. Ele desvia de notificações, central e calendário.
 
+## Idioma
+- O texto em português é a chave: `T('Voltar')` no painel, `T 'Voltar'` no PowerShell, `Idioma.T("Voltar")` em C#. A tradução fica em `ingles.json`; sem ela, sai o português.
+- Texto novo na tela entra em `ingles.json` no mesmo commit. `testes\regras.ps1` falha se faltar algum.
+- Valores vão em `{0}`, `{1}`: `T('Foco até {0}', hora)`. Não monte frase somando pedaços: a ordem muda de um idioma para o outro.
+- No HTML, escreva em português; `fixos`, no fim do `painel.html`, troca textos, `title`, `aria-label` e `placeholder` que estejam em `ingles.json`. Texto de `::after` tem regra `:lang(en)` no CSS.
+- Nunca traduza o que a pessoa escreveu (matérias, tarefas, bloqueios).
+- A escolha é `idioma` (`pt` ou `en`) no `config.json`; ausente quer dizer português. O botão do alto usa `POST /acao` (`idioma`) e vale na hora. Instalação nova segue o Windows (`Get-IdiomaInicial`).
+- Em inglês, "block" é bloco de foco. Para bloqueio, use "block list", "item" ou "blocking".
+- O `bloqueio.log` fica em português: `avisos.ps1` procura "Fechado:" nele.
+
 ## Documentação
-Toda mudança que a pessoa percebe atualiza [COMO-USAR.md](COMO-USAR.md) no mesmo commit: botão, texto, comportamento, limite ou problema novo. Use os nomes exatos da tela. O README fica curto e aponta para ele; tem inglês primeiro e português depois, e os dois mudam juntos. Regra interna vai aqui; dado guardado, em `PRIVACIDADE.md`.
+Toda mudança que a pessoa percebe atualiza o guia no mesmo commit, nos dois idiomas: [HOW-TO-USE.md](HOW-TO-USE.md) primeiro, depois [COMO-USAR.md](COMO-USAR.md). Vale para botão, texto, comportamento, limite ou problema novo. Use os nomes exatos da tela em cada idioma. O README fica curto e aponta para o guia; tem inglês primeiro e português depois, e os dois mudam juntos. Regra interna vai aqui; dado guardado, em `PRIVACY.md` e `PRIVACIDADE.md`.
 
 ## Estilo
 Escuro, minimalista, poucas palavras, sem redundância. O Espectro é um personagem original: não copiar Batman, Star Wars ou outros. Nomes, comentários e textos em português.
@@ -81,6 +92,6 @@ O app não depende de nenhum. Para uma IA enxergar a interface, um MCP de navega
 - Os apps instalados só são lidos depois do clique em "Procurar" (`GET /instalados`, exige o cabeçalho). Devolve nome e programa, nada mais; não guarde nem registre a lista.
 - `privacidade.navegador` precisa ser `true` para `Uso.cs` e `Espectro.cs` olharem endereço ou título. Ausente quer dizer que a pessoa ainda não respondeu: não leia.
 - App com possível informação delicada (`DELICADOS`, em `painel.html`) pede confirmação antes de entrar na lista.
-- Dado novo guardado sobre a pessoa entra em `PRIVACIDADE.md`, no "Baixar meus dados" e no `Clear-Dados`.
+- Dado novo guardado sobre a pessoa entra em `PRIVACY.md` e `PRIVACIDADE.md`, no "Baixar meus dados" e no `Clear-Dados`.
 - Nunca copie para o repositório nada de `%ProgramData%\ModoEstudo\` nem a rotina, o nome ou o e-mail do usuário.
 - Todo som é próprio: efeitos por `ferramentas/sons.pl`, falas pelo Kokoro (Apache 2.0). Não inclua áudio de terceiros sem licença para redistribuir.

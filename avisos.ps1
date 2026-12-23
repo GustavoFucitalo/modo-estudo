@@ -8,10 +8,13 @@ try {
     if (Test-Config $config) { throw 'inválida' }
 } catch {
     # Arquivo ausente ou estragado: volta para as configurações de fábrica.
-    $ConfigFabrica = [IO.File]::ReadAllText("$PSScriptRoot\config.json", [Text.Encoding]::UTF8)
+    $ConfigFabrica = Get-ConfigFabrica "$PSScriptRoot\config.json" (Get-IdiomaInicial)
     $config = $ConfigFabrica | ConvertFrom-Json
     if (-not $Teste) { Save-Json $ConfigFabrica $ConfigPath }
 }
+Set-Idioma $config
+# As janelas abertas daqui leem o idioma neste arquivo.
+$env:MODO_ESTUDO_CONFIG = $ConfigPath
 # Logo depois de um comando seu, o app não notifica nem abre: você já está nele.
 $quietoAte = [datetime]::MinValue
 if (-not $ControlePath) { $ControlePath = $script:ControlePadrao }
@@ -31,7 +34,7 @@ function Get-Retomada([string]$Id) {
     $texto = "$($config.materias.$Id.nome)."
     try {
         $onde = ([IO.File]::ReadAllText($DadosPath, [Text.Encoding]::UTF8) | ConvertFrom-Json).paradas.$Id.texto
-        if ($onde) { $texto += " Você parou em: $onde." }
+        if ($onde) { $texto += ' ' + (T 'Você parou em: {0}.' $onde) }
     } catch { }
     $texto
 }
@@ -157,8 +160,9 @@ function Update-Abertos([string]$Fase, $Controle) {
     # Um respiro para o aviso de foco aparecer primeiro; depois, lembra a cada 3 minutos.
     if (-not $nomes -or ($agora - $script:pedidoEm).TotalMinutes -lt 3 -or -not @($novos.Values | Where-Object { $_.janela -and ($agora - $_.desde).TotalSeconds -ge 3 })) { return }
     $script:pedidoEm = $agora
-    $lista = if ($nomes.Count -gt 1) { "$($nomes[0..($nomes.Count - 2)] -join ', ') e $($nomes[-1])" } else { $nomes[0] }
-    Show-Aviso 'Salve antes de fechar' "$lista $(if ($nomes.Count -gt 1) { 'estão abertos' } else { 'está aberto' }) e na sua lista de bloqueios. O foco só começa a contar quando você fechar." -Insistente -Fechar
+    $lista = if ($nomes.Count -gt 1) { "$($nomes[0..($nomes.Count - 2)] -join ', ')$(T ' e ')$($nomes[-1])" } else { $nomes[0] }
+    $texto = if ($nomes.Count -gt 1) { T '{0} estão abertos e na sua lista de bloqueios. O foco só começa a contar quando você fechar.' $lista } else { T '{0} está aberto e na sua lista de bloqueios. O foco só começa a contar quando você fechar.' $lista }
+    Show-Aviso (T 'Salve antes de fechar') $texto -Insistente -Fechar
 }
 # O foco só conta com os apps bloqueados fechados. Enquanto houver um aberto, o relógio fica parado; devolve se está esperando.
 function Update-Espera($Estado, $Controle) {
@@ -247,7 +251,7 @@ function Stop-App {
 }
 
 if ($Teste) {
-    Show-Aviso 'Tudo pronto' 'Os avisos do Modo Estudo vão aparecer aqui.'
+    Show-Aviso (T 'Tudo pronto') (T 'Os avisos do Modo Estudo vão aparecer aqui.')
     return
 }
 
@@ -260,11 +264,18 @@ function Invoke-Acao($Pedido) {
     if ($Pedido.acao -eq 'planejar') { $c.plano = Get-Plano $Pedido.plano; Save-Json $c $ControlePath; return '' }
     # Efeitos são o golpe, o zumbido e o avanço. Sem eles, a voz continua: usar esta chave também desfaz o mudo total.
     if ($Pedido.acao -eq 'efeitos') {
-        if ($Pedido.ligado -isnot [bool]) { return 'Diga se os efeitos ficam ligados ou desligados.' }
-        if (-not $config.espectro) { return 'Abra as configurações do Espectro e salve uma vez.' }
+        if ($Pedido.ligado -isnot [bool]) { return T 'Diga se os efeitos ficam ligados ou desligados.' }
+        if (-not $config.espectro) { return T 'Abra as configurações do Espectro e salve uma vez.' }
         $config.espectro | Add-Member efeitos $Pedido.ligado -Force
         $config.espectro | Add-Member som $true -Force
         Save-Json $config $ConfigPath
+        return ''
+    }
+    if ($Pedido.acao -eq 'idioma') {
+        if ($Pedido.idioma -cnotin 'pt', 'en') { return T 'Idioma desconhecido.' }
+        $config | Add-Member idioma $Pedido.idioma -Force
+        Save-Json $config $ConfigPath
+        Set-Idioma $config
         return ''
     }
     $fase = (Get-Estado $config $agora $c).Fase
@@ -290,7 +301,7 @@ function Invoke-Acao($Pedido) {
     }
     switch ($Pedido.acao) {
         'pausar' {
-            if ($fase -notin 'foco', 'pausa' -or $Pedido.minutos -notin 5, 15, 30, 60) { return 'Só dá para pausar durante a sessão.' }
+            if ($fase -notin 'foco', 'pausa' -or $Pedido.minutos -notin 5, 15, 30, 60) { return T 'Só dá para pausar durante a sessão.' }
             $c.pausadaDesde = $ms
             $c.pausaAte = $ms + [long]$Pedido.minutos * 60000
         }
@@ -298,13 +309,13 @@ function Invoke-Acao($Pedido) {
         'cancelar' { $c.cancelada = $true }
         'reativar' { $c.cancelada = $false }
         { $_ -in 'desbloquear', 'bloquear' } {
-            if (@($config.bloqueios.id) -notcontains $Pedido.item) { return 'Esse bloqueio não existe mais.' }
+            if (@($config.bloqueios.id) -notcontains $Pedido.item) { return T 'Esse bloqueio não existe mais.' }
             $lista = @($c.liberados | Where-Object { $_ -and $_ -ne $Pedido.item })
             if ($Pedido.acao -eq 'desbloquear') { $lista += [string]$Pedido.item }
             $c.liberados = $lista
         }
         'iniciar' {
-            if ($fase -notin 'fora', 'antes', 'cancelada') { return 'Já existe uma sessão em andamento.' }
+            if ($fase -notin 'fora', 'antes', 'cancelada') { return T 'Já existe uma sessão em andamento.' }
             $extra = [pscustomobject]@{ inicio = $agora.ToString('HH:mm'); blocos = @($Pedido.blocos | ForEach-Object { [string]$_ }) }
             $erro = Test-Sessao $config $extra
             if ($erro) { return $erro }
@@ -315,7 +326,7 @@ function Invoke-Acao($Pedido) {
             $c.extra = $extra
             $c.plano = Get-Plano $Pedido.plano
         }
-        default { return 'Comando desconhecido.' }
+        default { return T 'Comando desconhecido.' }
     }
     Save-Json $c $ControlePath
     $script:quietoAte = $agora.AddSeconds(10)
@@ -329,7 +340,7 @@ function Get-ResumoDia($C, [datetime]$Agora) {
 
 # Grava as configurações feitas no painel. Devolve o motivo se forem inválidas.
 function Set-Config([string]$Texto) {
-    try { $nova = $Texto | ConvertFrom-Json } catch { return 'Não entendi as configurações enviadas.' }
+    try { $nova = $Texto | ConvertFrom-Json } catch { return T 'Não entendi as configurações enviadas.' }
     $erro = Test-Config $nova
     if ($erro) { return $erro }
 
@@ -342,6 +353,7 @@ function Set-Config([string]$Texto) {
 
     Save-Json $Texto $ConfigPath
     $script:config = $nova
+    Set-Idioma $nova
     # Horário novo para hoje começa limpo, sem pausas ou cancelamento do horário antigo.
     if ($extraSemMateria -or ($mudouHoje -and -not $extraAtiva)) {
         $limpo = New-Controle $agora
@@ -400,8 +412,8 @@ function Clear-Dados([bool]$Tudo) {
     $agora = Get-Date
     $c = Read-Controle $ControlePath $agora
     if ($Tudo) {
-        if ((Get-Estado $config $agora $c).Fase -in 'foco', 'pausa', 'pausada') { return 'Há uma sessão em andamento. Cancele-a antes de apagar tudo.' }
-        $erro = Set-Config ([IO.File]::ReadAllText("$PSScriptRoot\config.json", [Text.Encoding]::UTF8))
+        if ((Get-Estado $config $agora $c).Fase -in 'foco', 'pausa', 'pausada') { return T 'Há uma sessão em andamento. Cancele-a antes de apagar tudo.' }
+        $erro = Set-Config (Get-ConfigFabrica "$PSScriptRoot\config.json" $script:Idioma)
         if ($erro) { return $erro }
         $c = New-Controle $agora
     } else { $c.plano = '' }
@@ -427,7 +439,7 @@ function Send-Som($Contexto, [string]$Nome) {
     $exe = "$PSScriptRoot\ModoEstudo.exe"
     if (-not $script:recursos -and (Test-Path $exe)) { $script:recursos = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($exe)) }
     $s = if ($script:recursos) { $script:recursos.GetManifestResourceStream($Nome) }
-    if (-not $s) { Send-Resposta $Contexto 404 'text/plain' 'Som não encontrado'; return }
+    if (-not $s) { Send-Resposta $Contexto 404 'text/plain' (T 'Som não encontrado'); return }
     $Contexto.Response.ContentType = 'audio/wav'
     $Contexto.Response.ContentLength64 = $s.Length
     $s.CopyTo($Contexto.Response.OutputStream)
@@ -438,7 +450,14 @@ function Send-Som($Contexto, [string]$Nome) {
 function Invoke-Pedido($Contexto) {
     $p = $Contexto.Request
     $rota = "$($p.HttpMethod) $($p.Url.AbsolutePath)"
-    if ($rota -eq 'GET /') { Send-Resposta $Contexto 200 'text/html' ([IO.File]::ReadAllText("$PSScriptRoot\painel.html", [Text.Encoding]::UTF8)); return }
+    if ($rota -eq 'GET /') {
+        # A página já sai no idioma certo e com a tradução dentro, para não piscar em português.
+        $pagina = [IO.File]::ReadAllText("$PSScriptRoot\painel.html", [Text.Encoding]::UTF8)
+        if (Test-Path $script:ArquivoIngles) { $pagina = $pagina.Replace('/*ingles.json*/{}', [IO.File]::ReadAllText($script:ArquivoIngles, [Text.Encoding]::UTF8).Replace('</', '<\/')) }
+        if ($script:Idioma -eq 'en') { $pagina = $pagina.Replace('<html lang="pt-BR">', '<html lang="en">') }
+        Send-Resposta $Contexto 200 'text/html' $pagina
+        return
+    }
     if ($rota -in 'GET /icone.png', 'GET /favicon.ico') {
         $arquivo, $tipo = if ($rota -eq 'GET /icone.png') { 'icone.png', 'image/png' } else { 'icone.ico', 'image/x-icon' }
         $bytes = [IO.File]::ReadAllBytes("$PSScriptRoot\$arquivo")
@@ -452,7 +471,7 @@ function Invoke-Pedido($Contexto) {
     if ($rota -match '^GET /som/([a-z0-9-]+\.wav)\z') { Send-Som $Contexto $Matches[1]; return }
     if ($rota -eq 'GET /catalogo') { Send-Resposta $Contexto 200 'application/json' ([IO.File]::ReadAllText("$PSScriptRoot\catalogo.json", [Text.Encoding]::UTF8)); return }
     if ($rota -eq 'GET /instalados') {
-        if ($p.Headers['X-Modo-Estudo'] -ne '1') { Send-Resposta $Contexto 403 'text/plain' 'Recusado'; return }
+        if ($p.Headers['X-Modo-Estudo'] -ne '1') { Send-Resposta $Contexto 403 'text/plain' (T 'Recusado'); return }
         Send-Resposta $Contexto 200 'application/json' (ConvertTo-Json -InputObject @(Get-AppsInstalados))
         return
     }
@@ -463,11 +482,11 @@ function Invoke-Pedido($Contexto) {
     }
     if ($rota -in 'POST /acao', 'POST /config', 'POST /dados', 'POST /apagar', 'POST /encerrar', 'POST /conferir') {
         # Outro site aberto no navegador não consegue enviar este cabeçalho.
-        if ($p.Headers['X-Modo-Estudo'] -ne '1' -or $p.ContentLength64 -lt 1 -or $p.ContentLength64 -gt $(if ($rota -eq 'POST /dados') { 4MB } else { 64KB })) { Send-Resposta $Contexto 403 'text/plain' 'Recusado'; return }
+        if ($p.Headers['X-Modo-Estudo'] -ne '1' -or $p.ContentLength64 -lt 1 -or $p.ContentLength64 -gt $(if ($rota -eq 'POST /dados') { 4MB } else { 64KB })) { Send-Resposta $Contexto 403 'text/plain' (T 'Recusado'); return }
         $texto = (New-Object IO.StreamReader $p.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()
         if ($rota -eq 'POST /dados') {
             $lido = $texto | ConvertFrom-Json
-            if (-not $lido.PSObject.Properties['tarefas'] -or -not $lido.PSObject.Properties['sessoes']) { Send-Resposta $Contexto 400 'text/plain' 'Dados incompletos'; return }
+            if (-not $lido.PSObject.Properties['tarefas'] -or -not $lido.PSObject.Properties['sessoes']) { Send-Resposta $Contexto 400 'text/plain' (T 'Dados incompletos'); return }
             Save-Json $texto $DadosPath
             Send-Resposta $Contexto 200 'text/plain' ''
             return
@@ -481,7 +500,7 @@ function Invoke-Pedido($Contexto) {
         if ($rota -eq 'POST /encerrar') { Stop-App; Send-Resposta $Contexto 200 'text/plain' ''; return }
         $erro = if ($rota -eq 'POST /acao') { Invoke-Acao ($texto | ConvertFrom-Json) } elseif ($rota -eq 'POST /apagar') { Clear-Dados ([bool]($texto | ConvertFrom-Json).tudo) } else { Set-Config $texto }
         if ($erro) { Send-Resposta $Contexto 400 'text/plain' $erro; return }
-    } elseif ($rota -ne 'GET /controle') { Send-Resposta $Contexto 404 'text/plain' 'Não encontrado'; return }
+    } elseif ($rota -ne 'GET /controle') { Send-Resposta $Contexto 404 'text/plain' (T 'Não encontrado'); return }
     $agora = Get-Date
     $controle = Read-Controle $ControlePath $agora
     $resposta = $controle | Select-Object *, @{ n = 'versao'; e = { Get-Versao $ConfigPath } }, abertos, momento
@@ -527,7 +546,7 @@ while ($true) {
     if ($e.Fase -ne 'pausada') { $avisouVolta = $false }
     elseif (-not $avisouVolta -and ($e.FimFase - (Get-Date)).TotalSeconds -le 60) {
         $avisouVolta = $true
-        try { Show-Aviso 'A sessão volta em 1 minuto' 'Os bloqueios voltam junto. Salve o que estiver aberto ou pause de novo.' } catch { }
+        try { Show-Aviso (T 'A sessão volta em 1 minuto') (T 'Os bloqueios voltam junto. Salve o que estiver aberto ou pause de novo.') } catch { }
     }
 
     # Chegou ao fim sem cancelar: o Espectro se despede e sai. No fim de um bloco, só comemora.
@@ -539,7 +558,7 @@ while ($true) {
     try { Update-Abertos $e.Fase $controle; $esperando = Update-Espera $e $controle } catch { }
     # Fechou tudo: agora sim o foco começa, com a hora de fim já corrigida.
     if ($esperava -and -not $esperando -and $e.Fase -eq 'foco' -and (Get-Date) -gt $quietoAte) {
-        try { Show-Aviso "Foco até $((Get-Estado $config (Get-Date) $controle).FimFase.ToString('HH:mm'))" (Get-Retomada $e.Materia) } catch { }
+        try { Show-Aviso (T 'Foco até {0}' (Get-Estado $config (Get-Date) $controle).FimFase.ToString('HH:mm')) (Get-Retomada $e.Materia) } catch { }
     }
 
     $chave = "$($e.Fase)-$($e.Bloco)"
@@ -550,17 +569,17 @@ while ($true) {
         try {
             switch ($e.Fase) {
                 'antes' {
-                    $plano = if ($controle.plano) { " Seu plano: $($controle.plano)." } else { '' }
-                    Show-Aviso "Estudo às $ate" "Começa com $materia$plano Salve o que está aberto e feche o jogo." -Insistente -Plano:(-not $plano)
+                    $plano = if ($controle.plano) { ' ' + (T 'Seu plano: {0}.' $controle.plano) } else { '' }
+                    Show-Aviso (T 'Estudo às {0}' $ate) (T 'Começa com {0} Salve o que está aberto e feche o jogo.' "$materia$plano") -Insistente -Plano:(-not $plano)
                 }
                 'foco'  {
-                    if (-not $esperando) { Show-Aviso "Foco até $ate" $materia }
+                    if (-not $esperando) { Show-Aviso (T 'Foco até {0}' $ate) $materia }
                     if ($anterior -notmatch $emSessao) { Open-Painel -Expandido }
                 }
-                'pausa' { Show-Aviso "Intervalo até $ate" "Depois: $materia" }
+                'pausa' { Show-Aviso (T 'Intervalo até {0}' $ate) (T 'Depois: {0}' $materia) }
                 'fora'  {
                     if ($anterior -match $emSessao) {
-                        Show-Aviso 'Sessão encerrada' 'Tudo liberado. Registre como foi.'
+                        Show-Aviso (T 'Sessão encerrada') (T 'Tudo liberado. Registre como foi.')
                         Open-Painel
                     }
                 }

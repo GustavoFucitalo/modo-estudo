@@ -4,7 +4,7 @@
 
 A Windows app for scheduled study sessions that blocks distractions, with Espectro, a pixel art character who watches over your focus. "Modo Estudo" is Portuguese for "Study Mode".
 
-> The app's interface and the full user guide are in Brazilian Portuguese. Espectro speaks English.
+**[How to use](HOW-TO-USE.md)**: installation, first session, settings and common problems.
 
 ## What it does
 - Runs scheduled or on-the-spot sessions, with focus blocks and breaks of any length you like.
@@ -13,6 +13,7 @@ A Windows app for scheduled study sessions that blocks distractions, with Espect
 - Lets you pause, unblock or cancel at any time, after a confirmation.
 - Includes tasks, quick distraction notes, study history and background sounds.
 - Espectro attacks distractions, celebrates each focus block and says goodbye at the end.
+- Works in English and Portuguese. Switch at the top of the window or in Settings.
 
 ## Requirements
 - Windows 10 or 11, with Windows PowerShell 5.1 and .NET Framework 4.8 (both included in Windows 11)
@@ -27,16 +28,16 @@ powershell -ExecutionPolicy Bypass -File Instalar.ps1
 ```
 The first command builds `ModoEstudo.exe`; the second installs it and asks for administrator permission. To update, run both again outside a session: your settings are kept.
 
-Then open **Modo Estudo**, set your schedule in **Configurações** (Settings) and choose what to block. The step-by-step guide is in [COMO-USAR.md](COMO-USAR.md) (in Portuguese).
+Then open **Modo Estudo**, set your schedule in **Settings** and choose what to block. The step-by-step guide is in [HOW-TO-USE.md](HOW-TO-USE.md).
 
 | To | Do this |
 |---|---|
-| Quit completely | Right-click the icon near the clock and choose **Encerrar** (Quit). Closing the window keeps the session running |
+| Quit completely | Right-click the icon near the clock and choose **Quit**. Closing the window keeps the session running |
 | Unblock everything if the app stops responding | Run `Liberar.ps1` |
 | Uninstall | Run `Desinstalar.ps1`. This also deletes your tasks, history and settings |
 
 ## Privacy
-Everything stays on your computer: the app sends nothing, and there is no account or tracking. It asks before listing your installed apps or checking the address of the current tab. Details in [PRIVACIDADE.md](PRIVACIDADE.md) (in Portuguese).
+Everything stays on your computer: the app sends nothing, and there is no account or tracking. It asks before listing your installed apps or checking the address of the current tab. Details in [PRIVACY.md](PRIVACY.md).
 
 ## What it changes in Windows
 Installing requires administrator permission. During sessions, it writes to the `hosts` file and stops the programs on your list from opening. `Desinstalar.ps1` undoes this.
@@ -66,6 +67,7 @@ App de Windows para sessões de estudo com horário, bloqueio de distrações e 
 - Pausar, desbloquear e cancelar são sempre possíveis, com uma confirmação.
 - Tarefas, anotação rápida de distrações, histórico e sons de fundo.
 - O Espectro ataca as distrações, comemora cada bloco e se despede no fim.
+- Funciona em português e em inglês. Troque no alto da janela ou em Configurações.
 
 ## Precisa de
 - Windows 10 ou 11, com Windows PowerShell 5.1 e .NET Framework 4.8 (já vêm no Windows 11)

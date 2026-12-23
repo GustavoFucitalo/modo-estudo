@@ -8,6 +8,40 @@ $script:ChaveNotificacao = 'HKLM:\SOFTWARE\Classes\AppUserModelId\ModoEstudo.App
 $script:ChaveApp = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ModoEstudo'
 $script:Dias = @('domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado')
 
+# ---- Idioma. O texto em português é a chave: T 'Voltar' devolve "Back" se o app estiver em inglês.
+# Sem tradução em ingles.json, sai o português. {0}, {1}... recebem os valores seguintes.
+$script:Idioma = 'pt'
+$script:Ingles = $null
+$script:ArquivoIngles = "$PSScriptRoot\ingles.json"
+function Set-Idioma($Config) { $script:Idioma = $(if ($Config.idioma -ceq 'en') { 'en' } else { 'pt' }) }
+function T([string]$Texto) {
+    $valores = $args
+    if ($script:Idioma -eq 'en') {
+        if ($null -eq $script:Ingles) {
+            Add-Type -AssemblyName System.Web.Extensions
+            $script:Ingles = @{}
+            try { $script:Ingles = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($script:ArquivoIngles, [Text.Encoding]::UTF8)) } catch { }
+        }
+        if ($script:Ingles.ContainsKey($Texto)) { $Texto = $script:Ingles[$Texto] }
+    }
+    [regex]::Replace($Texto, '\{(\d)\}', { param($m) [string]$valores[[int]$m.Groups[1].Value] })
+}
+# Quem já usava o app continua em português até trocar. Instalação nova segue o idioma do Windows.
+function Get-IdiomaInicial {
+    if (Test-Path $script:ConfigPadrao) { try { return $(if ((Read-Config $script:ConfigPadrao).idioma -ceq 'en') { 'en' } else { 'pt' }) } catch { } }
+    if ((Get-UICulture).TwoLetterISOLanguageName -eq 'pt') { 'pt' } else { 'en' }
+}
+# A configuração de fábrica, já no idioma escolhido.
+function Get-ConfigFabrica([string]$Caminho, [string]$Idioma) {
+    $c = Read-Config $Caminho
+    $c | Add-Member idioma $Idioma -Force
+    $antes = $script:Idioma
+    $script:Idioma = $Idioma
+    foreach ($m in $c.materias.PSObject.Properties) { $m.Value.nome = T $m.Value.nome }
+    $script:Idioma = $antes
+    $c | ConvertTo-Json -Depth 6
+}
+
 function Read-Config([string]$Caminho) {
     [IO.File]::ReadAllText($Caminho, [Text.Encoding]::UTF8) | ConvertFrom-Json
 }
@@ -27,7 +61,7 @@ function New-Atalho([string]$Caminho, [string]$Programa) {
     $a = (New-Object -ComObject WScript.Shell).CreateShortcut($Caminho)
     $a.TargetPath = $Programa
     $a.WorkingDirectory = Split-Path $Programa
-    $a.Description = 'Sessões de estudo com bloqueio de distrações'
+    $a.Description = T 'Sessões de estudo com bloqueio de distrações'
     $a.Save()
 }
 
@@ -61,55 +95,56 @@ $script:Protegidos = @('system', 'idle', 'registry', 'smss', 'csrss', 'wininit',
 # arquivo que o usuário pode editar, então nada passa daqui sem ser conferido.
 function Test-Config($C) {
     try {
+        if ($null -ne $C.idioma -and $C.idioma -cnotin 'pt', 'en') { return T 'Idioma desconhecido.' }
         # O tempo é de quem estuda: qualquer minuto inteiro vale. Quem limita é a sessão, que precisa caber no dia.
-        if ($C.minutosFoco -isnot [int] -or $C.minutosFoco -lt 1 -or $C.minutosFoco -gt 1439) { return 'O foco precisa de pelo menos 1 minuto.' }
-        if ($C.minutosPausa -isnot [int] -or $C.minutosPausa -lt 1 -or $C.minutosPausa -gt 1439) { return 'O intervalo precisa de pelo menos 1 minuto.' }
-        if ([int]$C.minutosAviso -lt 1 -or [int]$C.minutosAviso -gt 60) { return 'O aviso deve ser de 1 a 60 minutos antes.' }
+        if ($C.minutosFoco -isnot [int] -or $C.minutosFoco -lt 1 -or $C.minutosFoco -gt 1439) { return T 'O foco precisa de pelo menos 1 minuto.' }
+        if ($C.minutosPausa -isnot [int] -or $C.minutosPausa -lt 1 -or $C.minutosPausa -gt 1439) { return T 'O intervalo precisa de pelo menos 1 minuto.' }
+        if ([int]$C.minutosAviso -lt 1 -or [int]$C.minutosAviso -gt 60) { return T 'O aviso deve ser de 1 a 60 minutos antes.' }
 
         $x = $C.espectro
-        if ($x -and ($x.ativo -isnot [bool] -or $x.canto -notin 'esquerdo', 'direito' -or $x.tamanho -notin 2, 3, 4 -or ($null -ne $x.som -and $x.som -isnot [bool]) -or ($null -ne $x.efeitos -and $x.efeitos -isnot [bool]) -or ($null -ne $x.voz -and ($x.voz -isnot [string] -or $x.voz -notin 'abismo', 'carrasco')))) { return 'As opções do Espectro são inválidas.' }
+        if ($x -and ($x.ativo -isnot [bool] -or $x.canto -notin 'esquerdo', 'direito' -or $x.tamanho -notin 2, 3, 4 -or ($null -ne $x.som -and $x.som -isnot [bool]) -or ($null -ne $x.efeitos -and $x.efeitos -isnot [bool]) -or ($null -ne $x.voz -and ($x.voz -isnot [string] -or $x.voz -notin 'abismo', 'carrasco')))) { return T 'As opções do Espectro são inválidas.' }
 
         if ($x.volumes) {
             foreach ($v in $x.volumes.PSObject.Properties) {
-                if ($v.Name -notin 'geral', 'voz', 'golpe', 'zumbido', 'avanco' -or $v.Value -isnot [int] -or $v.Value -lt 0 -or $v.Value -gt 100) { return 'Os volumes do Espectro vão de 0 a 100.' }
+                if ($v.Name -notin 'geral', 'voz', 'golpe', 'zumbido', 'avanco' -or $v.Value -isnot [int] -or $v.Value -lt 0 -or $v.Value -gt 100) { return T 'Os volumes do Espectro vão de 0 a 100.' }
             }
         }
 
         $materias = @($C.materias.PSObject.Properties)
-        if (-not $materias) { return 'Cadastre pelo menos uma matéria.' }
+        if (-not $materias) { return T 'Cadastre pelo menos uma matéria.' }
         foreach ($m in $materias) {
-            if ($m.Name -notmatch '^[a-z0-9-]{1,40}\z') { return 'Matéria com identificador inválido.' }
+            if ($m.Name -notmatch '^[a-z0-9-]{1,40}\z') { return T 'Matéria com identificador inválido.' }
             $nome = [string]$m.Value.nome
-            if (-not $nome.Trim() -or $nome.Length -gt 60) { return 'Toda matéria precisa de um nome de até 60 letras.' }
-            if ($m.Value.link -and [string]$m.Value.link -notmatch '^https?://\S+\z') { return "O link de $nome deve começar com https://" }
+            if (-not $nome.Trim() -or $nome.Length -gt 60) { return T 'Toda matéria precisa de um nome de até 60 letras.' }
+            if ($m.Value.link -and [string]$m.Value.link -notmatch '^https?://\S+\z') { return T 'O link de {0} deve começar com https://' $nome }
         }
         foreach ($d in @($C.agenda.PSObject.Properties)) {
-            if ($script:Dias -cnotcontains $d.Name) { return "Dia desconhecido: $($d.Name)" }
+            if ($script:Dias -cnotcontains $d.Name) { return T 'Dia desconhecido: {0}' $d.Name }
             $erro = Test-Sessao $C $d.Value
             if ($erro) { return $erro }
         }
-        foreach ($f in $C.folgas) { if ([string]$f -notmatch '^\d{4}-\d\d-\d\d\z') { return 'Há uma folga com data inválida.' } }
+        foreach ($f in $C.folgas) { if ([string]$f -notmatch '^\d{4}-\d\d-\d\d\z') { return T 'Há uma folga com data inválida.' } }
 
         $v = $C.privacidade
-        if ($v -and ($v.navegador -isnot [bool] -or [string]$v.em -notmatch '^\d{4}-\d\d-\d\d\z')) { return 'A escolha de privacidade é inválida.' }
+        if ($v -and ($v.navegador -isnot [bool] -or [string]$v.em -notmatch '^\d{4}-\d\d-\d\d\z')) { return T 'A escolha de privacidade é inválida.' }
 
         $ids = @()
         foreach ($b in $C.bloqueios) {
-            if ([string]$b.id -notmatch '^[a-z0-9-]{1,40}\z' -or $ids -contains $b.id) { return 'Bloqueio com identificador inválido.' }
+            if ([string]$b.id -notmatch '^[a-z0-9-]{1,40}\z' -or $ids -contains $b.id) { return T 'Bloqueio com identificador inválido.' }
             $ids += $b.id
             $nome = [string]$b.nome
-            if (-not $nome.Trim() -or $nome.Length -gt 60) { return 'Todo bloqueio precisa de um nome de até 60 letras.' }
-            if (-not @($b.programas).Count -and -not @($b.sites).Count) { return "Informe um site ou programa em $nome." }
+            if (-not $nome.Trim() -or $nome.Length -gt 60) { return T 'Todo bloqueio precisa de um nome de até 60 letras.' }
+            if (-not @($b.programas).Count -and -not @($b.sites).Count) { return T 'Informe um site ou programa em {0}.' $nome }
             foreach ($p in $b.programas) {
-                if ([string]$p -notmatch '^[\w .+()-]{1,80}\z') { return "Nome de programa inválido em ${nome}: $p" }
-                if ($script:Protegidos -contains $p) { return "$p é essencial para o Windows ou para o Modo Estudo e não pode ser bloqueado." }
+                if ([string]$p -notmatch '^[\w .+()-]{1,80}\z') { return T 'Nome de programa inválido em {0}: {1}' $nome $p }
+                if ($script:Protegidos -contains $p) { return T '{0} é essencial para o Windows ou para o Modo Estudo e não pode ser bloqueado.' $p }
             }
             foreach ($s in $b.sites) {
-                if ([string]$s -notmatch '^(?=.{4,200}\z)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]\z') { return "Site inválido em ${nome}: $s" }
+                if ([string]$s -notmatch '^(?=.{4,200}\z)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]\z') { return T 'Site inválido em {0}: {1}' $nome $s }
             }
         }
         ''
-    } catch { 'As configurações estão incompletas ou com valores inválidos.' }
+    } catch { T 'As configurações estão incompletas ou com valores inválidos.' }
 }
 
 # Quantos minutos leva uma sessão: o intervalo fica só entre os blocos.
@@ -117,11 +152,11 @@ function Get-Duracao($C, [int]$Blocos) { $Blocos * ([int]$C.minutosFoco + [int]$
 
 function Test-Sessao($C, $Sessao) {
     $blocos = @($Sessao.blocos)
-    if ([string]$Sessao.inicio -notmatch '^([01]\d|2[0-3]):[0-5]\d\z') { return 'Há um horário de início inválido.' }
-    if ($blocos.Count -lt 1 -or $blocos.Count -gt 8) { return 'Cada sessão deve ter de 1 a 8 blocos.' }
-    foreach ($b in $blocos) { if (@($C.materias.PSObject.Properties.Name) -cnotcontains $b) { return 'Há um bloco sem matéria.' } }
+    if ([string]$Sessao.inicio -notmatch '^([01]\d|2[0-3]):[0-5]\d\z') { return T 'Há um horário de início inválido.' }
+    if ($blocos.Count -lt 1 -or $blocos.Count -gt 8) { return T 'Cada sessão deve ter de 1 a 8 blocos.' }
+    foreach ($b in $blocos) { if (@($C.materias.PSObject.Properties.Name) -cnotcontains $b) { return T 'Há um bloco sem matéria.' } }
     $minutos = [TimeSpan]::Parse($Sessao.inicio).TotalMinutes + (Get-Duracao $C $blocos.Count)
-    if ($minutos -ge 1440) { return "A sessão das $($Sessao.inicio) passaria da meia-noite. Comece antes ou use menos blocos." }
+    if ($minutos -ge 1440) { return T 'A sessão das {0} passaria da meia-noite. Comece antes ou use menos blocos.' $Sessao.inicio }
     ''
 }
 

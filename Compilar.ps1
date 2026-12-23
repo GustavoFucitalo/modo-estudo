@@ -1,5 +1,7 @@
 ﻿# Gera o ModoEstudo.exe a partir dos arquivos .cs, com o compilador que vem no Windows.
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\comum.ps1"
+$script:Idioma = Get-IdiomaInicial
 $manifesto = "$env:TEMP\ModoEstudo.manifest"
 [IO.File]::WriteAllText($manifesto, @'
 <?xml version="1.0" encoding="utf-8"?>
@@ -15,5 +17,5 @@ $sons = Get-ChildItem "$PSScriptRoot\sons\*.wav" | ForEach-Object { "/resource:$
     $sons `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
     "/lib:$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\WPF" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll `
-    "/r:$PSScriptRoot\Microsoft.Web.WebView2.Core.dll" "/r:$PSScriptRoot\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\ModoEstudo.cs" "$PSScriptRoot\Aviso.cs" "$PSScriptRoot\Captura.cs" "$PSScriptRoot\Desenho.cs" "$PSScriptRoot\Espectro.cs" "$PSScriptRoot\Uso.cs" "$PSScriptRoot\Balao.cs" "$PSScriptRoot\Som.cs" "$PSScriptRoot\Bandeja.cs"
-if ($LASTEXITCODE) { throw 'A compilação falhou.' }
+    "/r:$PSScriptRoot\Microsoft.Web.WebView2.Core.dll" "/r:$PSScriptRoot\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\ModoEstudo.cs" "$PSScriptRoot\Idioma.cs" "$PSScriptRoot\Aviso.cs" "$PSScriptRoot\Captura.cs" "$PSScriptRoot\Desenho.cs" "$PSScriptRoot\Espectro.cs" "$PSScriptRoot\Uso.cs" "$PSScriptRoot\Balao.cs" "$PSScriptRoot\Som.cs" "$PSScriptRoot\Bandeja.cs"
+if ($LASTEXITCODE) { throw (T 'A compilação falhou.') }
