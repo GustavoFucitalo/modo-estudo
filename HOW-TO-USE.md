@@ -12,6 +12,7 @@ A guide for people studying with the app. To work on the code, see [AGENTS.md](A
 - [Pause, unblock and cancel](#pause-unblock-and-cancel)
 - [Espectro](#espectro)
 - [Tasks, notes and history](#tasks-notes-and-history)
+- [Notices on your iPhone](#notices-on-your-iphone)
 - [Settings](#settings)
 - [Close, quit and uninstall](#close-quit-and-uninstall)
 - [Common problems](#common-problems)
@@ -114,6 +115,38 @@ The character who meditates in the corner of the screen while you study.
 - **Where did you stop:** in the break and at the end, note where you stopped. It shows up when that subject comes back.
 - **History:** at the bottom of the window, shows your study days, notes and completed tasks.
 
+## Notices on your iPhone
+
+Optional, and off until you connect it. Your iPhone tells you when a session is near, even with the PC off.
+
+**What you need:** iOS 16.4 or later, and your own copy of the delivery service, which is in the `celular` folder and runs on a [Cloudflare](https://www.cloudflare.com/) account. Each person uses their own service.
+
+**Publish the service** (once, with [Node.js](https://nodejs.org/) installed). In the `celular` folder:
+
+```powershell
+npx wrangler deploy
+```
+
+It asks you to sign in to Cloudflare and shows the address of your service at the end.
+
+**Connect:**
+
+1. On the iPhone, open that address in Safari, tap **Share**, then **Add to Home Screen**.
+2. Open **Modo Estudo** from the new icon, tap **Turn on notices** and allow notifications.
+3. On the PC, open **Settings**, **Phone**, enter the address and the code shown on the iPhone, and click **Connect**. The code is valid for 1 hour.
+4. The notice "PC connected" arrives on the iPhone.
+
+**What you receive:**
+
+- Before each scheduled session, with the time and the number of pending tasks.
+- 5 minutes after the start, if there are pending tasks and nobody is using the PC.
+
+The next two weeks are already scheduled, so notices arrive with the PC off. Changes made on the PC only reach the iPhone while the PC is on and online. **Study now** sends no notice, because you are already there.
+
+**To stop**, use **Disconnect** on the PC or on the iPhone: what is stored in the service is deleted. **Quit**, in the icon near the clock, also stops the notices until you open the app again. Disconnect before uninstalling the app.
+
+The page on the iPhone only asks for permission to notify. It can't see other apps, contacts, photos, location or settings, and it doesn't block anything on the phone.
+
 ## Settings
 
 | Section | What you can change |
@@ -125,6 +158,7 @@ The character who meditates in the corner of the screen while you study.
 | Subjects | Name and lesson link |
 | Block list | Apps and sites, and what is free during breaks |
 | Espectro | Show, corner, size, voice and the volume of each sound, with a **Listen** button |
+| Phone | Connect or disconnect the iPhone. It applies right away, without **Save** |
 | Privacy | Browser permission, download your data, and delete your history or everything |
 
 **Choose apps and sites** shows the most common distractions. If you click **Search**, the apps installed on your PC appear too. **Add manually** accepts any site, such as `example.com`, or a program name. Programs that are essential to Windows can't be blocked.
@@ -155,4 +189,6 @@ powershell -ExecutionPolicy Bypass -File Liberar.ps1
 
 **Espectro doesn't appear.** He is only on screen shortly before and during a session. Also check that **Show** is on.
 
-**Where is my data?** Only on your PC. See [PRIVACY.md](PRIVACY.md).
+**Notices don't arrive on the iPhone.** In Settings, Phone, see whether it says "Connected". On the iPhone, check Settings, Notifications, Modo Estudo, and whether a Focus is silencing it.
+
+**Where is my data?** On your PC. If you connect the iPhone, an encrypted part goes through the service. See [PRIVACY.md](PRIVACY.md).

@@ -44,7 +44,7 @@ Ver 'portugues por padrao' (T 'Voltar') 'Voltar'; Set-Idioma ([pscustomobject]@{
 $x=Novo; $x.minutosFoco=0; Ver 'erro em ingles' (Test-Config $x) 'Focus needs at least 1 minute.'; $x=Novo; $x|Add-Member idioma 'fr'; Ver 'idioma desconhecido' (Test-Config $x) 'Unknown language.'
 $f=Get-ConfigFabrica "$PSScriptRoot\..\config.json" 'en'|ConvertFrom-Json; Ver 'fabrica em ingles' "$($f.idioma) $($f.materias.materia1.nome) [$(Test-Config $f)]" 'en Subject 1 []'; Set-Idioma $null; Ver 'volta ao portugues' (T 'Voltar') 'Voltar'
 Add-Type -AssemblyName System.Web.Extensions; $dic=(New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText("$PSScriptRoot\..\ingles.json",[Text.Encoding]::UTF8)); $faltam=@()
-foreach($a in 'comum.ps1','avisos.ps1','Instalar.ps1','Desinstalar.ps1','Liberar.ps1','Compilar.ps1','painel.html','Aviso.cs','Bandeja.cs','Captura.cs','ModoEstudo.cs'){ $fonte=[IO.File]::ReadAllText("$PSScriptRoot\..\$a",[Text.Encoding]::UTF8) -replace '(?m)^\s*(#|//).*$',''
+foreach($a in 'comum.ps1','avisos.ps1','celular.ps1','Instalar.ps1','Desinstalar.ps1','Liberar.ps1','Compilar.ps1','painel.html','Aviso.cs','Bandeja.cs','Captura.cs','ModoEstudo.cs'){ $fonte=[IO.File]::ReadAllText("$PSScriptRoot\..\$a",[Text.Encoding]::UTF8) -replace '(?m)^\s*(#|//).*$',''
  $faltam+=@([regex]::Matches($fonte,"(?:\bT\s*\(\s*|\bT )(?:[^'`"()\r\n]*\? *)?(['`"])((?:(?!\1).)+)\1(?:(?: *: *(?:[^'`"()\r\n]*\? *)?)(['`"])((?:(?!\3).)+)\3)*")|ForEach-Object{ @($_.Groups[2].Value)+@($_.Groups[4].Captures|ForEach-Object{$_.Value}) }|Where-Object{$_ -and -not $dic.ContainsKey($_)}) }
 $pagina=([IO.File]::ReadAllText("$PSScriptRoot\..\painel.html",[Text.Encoding]::UTF8) -split '<body>')[1] -split '<script>'; $fixo=$pagina[0] -replace '(?s)<svg.*?</svg>',''
 $faltam+=@(@([regex]::Matches($fixo,'>([^<>]+)<')|ForEach-Object{$_.Groups[1].Value.Trim()})+@([regex]::Matches($fixo,'(?:aria-label|title|placeholder)="([^"]+)"')|ForEach-Object{$_.Groups[1].Value})|Where-Object{$_ -match '[a-zA-Z]{3}' -and $_ -notin 'Português','English','5 min','15 min','30 min' -and -not $dic.ContainsKey($_)})
@@ -52,6 +52,20 @@ foreach($bloco in 'NOMES','TIPOS','DELICADOS'){ $trecho=[regex]::Match($pagina[1
 $faltam+=@([regex]::Matches($pagina[1],"nome:'([^']+)', segundos")|ForEach-Object{$_.Groups[1].Value}|Where-Object{-not $dic.ContainsKey($_)})
 Ver 'todas as frases tem traducao' (($faltam|Sort-Object -Unique) -join ' | ') ''
 $marcas=@($dic.Keys|Where-Object{ $k=$_; (([regex]::Matches($k,'\{\d\}')|ForEach-Object Value|Sort-Object) -join '') -ne (([regex]::Matches($dic[$k],'\{\d\}')|ForEach-Object Value|Sort-Object) -join '') }); Ver 'valores conferem na traducao' ($marcas -join ' | ') ''
+# Celular: o que sai do PC, quando e para onde. O valor fixo é o mesmo de celular.mjs.
+$DadosPath = "$env:TEMP\modo-estudo-nao-existe\dados.json"; . "$PSScriptRoot\..\celular.ps1"
+Ver 'canal igual ao do celular' (Get-ChavesCelular '0123456789ABCDEF').canal 'd3be47b842f97dad9e38e828343f5fcd'
+Ver 'codigo digitado de qualquer jeito' (ConvertTo-Codigo ' olil-4567 89ab-cdef ') '0111456789ABCDEF'; Ver 'codigo curto' (ConvertTo-Codigo 'ABCD') ''; Ver 'codigo com letra errada' (ConvertTo-Codigo 'UUUU456789ABCDEF') ''
+Ver 'endereco sem https' (ConvertTo-Endereco 'Modo.Exemplo.example/') 'https://modo.exemplo.example'; foreach($x in 'http://a.example','https://a.example/x','https://u@a.example','file://a.example','https://a.example:99','a','') { Ver "endereco ruim $x" (ConvertTo-Endereco $x) '' }
+$k=Get-ChavesCelular 'ABCDEFGH12345678'; Ver 'pacotes do mesmo tamanho' "$((Protect-Aviso $k ([pscustomobject]@{quando=[long]1;titulo='a';texto='b'})).Length) $((Protect-Aviso $k ([pscustomobject]@{quando=[long]1700000000000;titulo=(T 'A sessão das {0} começou' '07:00');texto=(T 'Você tem {0} tarefas no PC.' 3)})).Length)" '408 408'
+$cc=[pscustomobject]@{minutosFoco=50;minutosPausa=10;minutosAviso=10;folgas=@('2026-12-29');agenda=[pscustomobject]@{segunda=[pscustomobject]@{inicio='07:00';blocos=@('a')};terca=[pscustomobject]@{inicio='08:00';blocos=@('a')}}}   # 2026-12-28 é segunda; 29, folga
+function Av([string]$hora,[int]$tarefas,[double]$parado,$extra){ $n=[datetime]"2026-12-28 $hora"; $k=New-Controle $n; foreach($p in @(if($extra){$extra.Keys})){ $k.$p=$extra[$p] }; @(Get-AvisosCelular $cc $n $k $tarefas $parado|ForEach-Object{ "$([DateTimeOffset]::FromUnixTimeMilliseconds($_.quando).LocalDateTime.ToString('dd HH:mm')) $($_.titulo)" }) }
+Ver 'celular: duas semanas, sem folga' ((Av '06:00' 0 0) -join '; ') '28 06:50 Estudo às 07:00; 04 06:50 Estudo às 07:00; 05 07:50 Estudo às 08:00'
+Ver 'celular: com tarefas, dois avisos' ((Av '06:00' 2 0)[0..1] -join '; ') '28 06:50 Estudo às 07:00; 28 07:05 A sessão das 07:00 começou'
+Ver 'celular: na hora ainda esta na lista' (Av '06:51' 0 0)[0] '28 06:50 Estudo às 07:00'; Ver 'celular: depois sai' (Av '07:01' 0 0)[0] '04 06:50 Estudo às 07:00'
+Ver 'celular: usando o PC, sem o segundo' (Av '07:02' 2 1)[0] '04 06:50 Estudo às 07:00'; Ver 'celular: longe do PC, com o segundo' (Av '07:02' 2 9)[0] '28 07:05 A sessão das 07:00 começou'
+Ver 'celular: cancelada nao avisa' (Av '06:00' 2 9 @{cancelada=$true})[0] '04 06:50 Estudo às 07:00'; Ver 'celular: estudar agora nao avisa' (Av '06:00' 2 9 @{extra=[pscustomobject]@{inicio='06:00';blocos=@('a')}})[0] '04 06:50 Estudo às 07:00'
+Ver 'celular: uma tarefa' @(Get-AvisosCelular $cc ([datetime]'2026-12-28 06:00') (New-Controle ([datetime]'2026-12-28 06:00')) 1 0)[0].texto 'Você tem 1 tarefa no PC.'
 "REGRAS: $ok passaram, $($ruim.Count) falharam"; $ruim
 Remove-Item -LiteralPath $d -Recurse
 exit $ruim.Count

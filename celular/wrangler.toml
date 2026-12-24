@@ -1,0 +1,22 @@
+# Publicação no Cloudflare, na conta de quem usa. Sem segredos aqui: cada canal cria a própria chave.
+name = "modo-estudo"
+main = "servico.js"
+compatibility_date = "2026-06-01"
+
+# Nada de registros: nem endereços, nem horários de acesso.
+[observability]
+enabled = false
+
+[assets]
+directory = "./pagina"
+binding = "PAGINA"
+# Tudo passa antes pelo serviço, que troca http por https.
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "CANAL"
+class_name = "Canal"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Canal"]

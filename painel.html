@@ -28,6 +28,7 @@
   .barra button:hover { background:#1d1e23; color:var(--texto); }
   .barra #som.ligado { color:var(--cor); }
   .barra #fechar:hover { background:#b3261e; color:#fff; }
+  #celEndereco { width:min(340px,60vw); }
   .barra #idioma { font-size:13px; letter-spacing:.04em; }
   .barra svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.2; }
   #janela { display:flex; margin-left:10px; }
@@ -286,7 +287,11 @@
   <section class="grupo"><h2>Matérias</h2><div id="aMaterias"></div><button id="maisMateria">Adicionar matéria</button></section>
   <section class="grupo"><h2>Bloqueios</h2><p>Ficam bloqueados durante a sessão. Sua lista fica só neste PC.</p><div id="aBloqueios"></div><button id="escolherApps">Escolher apps e sites</button><button id="maisBloqueio">Adicionar manualmente</button></section>
   <section class="grupo"><h2>Espectro</h2><p>Medita no canto da tela enquanto você estuda e vem ao centro se você tentar abrir algo bloqueado. Se você desbloquear algo da lista e usar, ele resmunga a cada minuto. Comemora cada bloco de foco terminado, chama você de volta depois do intervalo e se despede no fim da sessão. Clique nele para abrir o app; com o botão direito, ele sai da frente por 10 segundos.</p><div id="aEspectro"></div></section>
-  <section class="grupo"><h2>Privacidade</h2><p>Horários, bloqueios, tarefas, anotações e histórico ficam só neste PC. O app não tem conta, anúncio nem rastreamento, e não envia nada a ninguém.</p>
+  <section class="grupo" id="celular"><h2>Celular</h2><p>O iPhone avisa quando a sessão estiver perto, mesmo com o PC desligado. Sai deste PC só a hora de cada aviso e um texto cifrado, com o horário e o número de tarefas, que apenas o seu iPhone abre.</p>
+    <form id="celLigar" class="campos" hidden><label>Endereço<input type="text" id="celEndereco" maxlength="200" autocomplete="off" spellcheck="false"></label><label>Código<input type="text" id="celCodigo" maxlength="24" autocomplete="off" spellcheck="false"></label><button id="celConectar">Conectar</button></form>
+    <p id="celSituacao" role="status" hidden></p><button id="celSair" type="button" hidden>Desconectar</button>
+  </section>
+  <section class="grupo"><h2>Privacidade</h2><p>Horários, bloqueios, tarefas, anotações e histórico ficam só neste PC. O app não tem conta, anúncio nem rastreamento. Só usa a internet se você conectar o celular.</p>
     <div class="linha"><label class="inteiro"><input type="checkbox" id="pNavegador">Conferir o endereço da aba aberta, para barrar sites bloqueados que já estavam abertos</label></div>
     <button id="baixarDados">Baixar meus dados</button><button id="apagarHistorico">Apagar tarefas e histórico</button><button id="apagarTudo">Apagar tudo</button>
   </section>
@@ -628,6 +633,7 @@ function abrirAjustes() {
   original = JSON.stringify(montarConfig());
   conferirMudancas();
   mostrarAjustes(true);
+  verCelular();
 }
 function mostrarAjustes(sim) {
   pararPrevia();
@@ -843,6 +849,31 @@ $('apSim').onclick = () => {
 // A lista de apps some da memória assim que a janela fecha.
 $('appsDlg').onclose = () => { apps = []; marcados = new Set(); $('apLista').replaceChildren(); };
 
+// ---------- Celular ----------
+// Vale na hora, fora do rascunho das configurações.
+let celularEm = 0;
+async function verCelular(resposta) {
+  let c;
+  try { c = await (resposta || await fetch('/celular', { headers:{ 'X-Modo-Estudo':'1' } })).json(); } catch { return; }
+  $('celLigar').hidden = c.ligado; $('celSair').hidden = !c.ligado; $('celConectar').disabled = c.conectando;
+  const texto = c.erro || (c.conectando ? T('Conectando…') : c.ligado ? T('Conectado a {0}.', c.endereco.replace('https://', '')) : '');
+  $('celSituacao').textContent = texto; $('celSituacao').hidden = !texto;
+  if (c.ligado) $('celCodigo').value = '';
+  clearTimeout(celularEm);
+  if (R && (c.conectando || !$('ajustes').hidden)) celularEm = setTimeout(verCelular, c.conectando ? 700 : 5000);
+}
+async function pedirCelular(pedido) {
+  try {
+    const r = await fetch('/celular', { method:'POST', headers:{ 'X-Modo-Estudo':'1' }, body:JSON.stringify(pedido) });
+    if (r.ok) return verCelular(r);
+    $('celSituacao').textContent = await r.text();
+  } catch { $('celSituacao').textContent = T('Nada foi alterado: os controles não estão respondendo.'); }
+  $('celSituacao').hidden = false;
+}
+$('celLigar').onsubmit = e => { e.preventDefault(); pedirCelular({ acao:'conectar', endereco:$('celEndereco').value, codigo:$('celCodigo').value }); };
+$('celSair').onclick = () => perguntar({ titulo:T('Desconectar o celular?'), sim:T('Sim, desconectar'), nao:T('Não, voltar'), acao:() => pedirCelular({ acao:'desconectar' }),
+  texto:() => T('Os avisos param de chegar no iPhone, e o que está no serviço é apagado.') });
+
 // ---------- Privacidade ----------
 const escolhaNavegador = sim => ({ navegador:sim, em:chave(agora()) });
 $('pNavegador').onchange = e => { R.privacidade = escolhaNavegador(e.target.checked); };
@@ -861,7 +892,7 @@ function perguntarPrivacidade() { if (!perguntou && C && !C.privacidade && !docu
 $('baixarDados').onclick = async () => {
   try {
     const ler = async r => (await fetch(r)).json();
-    const tudo = { configuracoes:await ler('/config.json'), hoje:await ler('/controle'), dados:await ler('/dados') };
+    const tudo = { configuracoes:await ler('/config.json'), hoje:await ler('/controle'), dados:await ler('/dados'), celular:await (await fetch('/celular', { headers:{ 'X-Modo-Estudo':'1' } })).json() };
     const a = el('a', { href:URL.createObjectURL(new Blob([JSON.stringify(tudo, null, 2)], { type:'application/json' })), download:'modo-estudo-meus-dados.json' });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch { erroAjustes(T('Não consegui juntar seus dados.')); }
@@ -1273,6 +1304,7 @@ function falarEm(novo) {
   const b = $('idioma'), outro = novo === 'en' ? ['PT', 'Mudar para português', 'pt-BR'] : ['EN', 'Switch to English', 'en'];
   b.textContent = outro[0]; b.title = outro[1]; b.lang = outro[2]; b.setAttribute('aria-label', outro[1]);
   itensDe = depoisDe = paradasDe = tarefasDe = '';
+  if (R) verCelular();
   // Com as configurações abertas, o rascunho continua como estava, só no outro idioma.
   if (R) {
     R.idioma = novo; original = JSON.stringify({ ...JSON.parse(original), idioma:novo });

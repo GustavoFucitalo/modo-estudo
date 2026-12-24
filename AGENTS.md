@@ -1,6 +1,6 @@
 # Modo Estudo: guia para quem (ou qual IA) for mexer no código
 
-App de Windows que organiza sessões de estudo, bloqueia distrações e tem um personagem em pixel art, o Espectro. Tudo roda localmente. O dono do projeto fala português: responda em pt-BR. A interface existe em português e em inglês (veja [Idioma](#idioma)); as falas do Espectro são sempre em inglês.
+App de Windows que organiza sessões de estudo, bloqueia distrações e tem um personagem em pixel art, o Espectro. Tudo roda localmente; só a conexão opcional com o iPhone usa a internet (veja [Celular](#celular)). O dono do projeto fala português: responda em pt-BR. A interface existe em português e em inglês (veja [Idioma](#idioma)); as falas do Espectro são sempre em inglês.
 
 ## Tecnologias
 - **C# 5 / .NET Framework 4.8** (WinForms, WebView2): `*.cs`. Compilado pelo `csc.exe` que vem no Windows. Não use sintaxe mais nova (`$""`, `?.`, `nameof`, `out var`).
@@ -14,6 +14,8 @@ App de Windows que organiza sessões de estudo, bloqueia distrações e tem um p
 | `comum.ps1` | Regras de horário e fases, validação da configuração, escrita no `hosts` |
 | `bloqueio.ps1` | Roda como SYSTEM: escreve no `hosts` e fecha programas que tentam abrir (vigia de 40 ms em C# embutido) |
 | `avisos.ps1` | Roda na conta do usuário: servidor `http://localhost:8791`, avisos, abre o Espectro |
+| `celular.ps1` | Conexão com o iPhone: chaves, pacotes cifrados, o que enviar e quando. Carregado por `avisos.ps1` |
+| `celular/` | Fora do app instalado: `servico.js` (entrega, no Cloudflare) e `pagina/` (o que abre no iPhone) |
 | `painel.html` | Toda a interface; só mostra o `momento` que o servidor calcula |
 | `ModoEstudo.cs` | Janela do app e escolha do modo: `--aviso`, `--espectro <porta>`, `--sessao`, `--porta`, `--dados` |
 | `Bandeja.cs` | Ícone perto do relógio (`--bandeja <porta>`) e encerramento por completo |
@@ -60,6 +62,16 @@ Dados do usuário: `%ProgramData%\ModoEstudo\` (`config.json`, `controle.json` d
 - A escolha é `idioma` (`pt` ou `en`) no `config.json`; ausente quer dizer português. O botão do alto usa `POST /acao` (`idioma`) e vale na hora. Instalação nova segue o Windows (`Get-IdiomaInicial`).
 - Em inglês, "block" é bloco de foco. Para bloqueio, use "block list", "item" ou "blocking".
 - O `bloqueio.log` fica em português: `avisos.ps1` procura "Fechado:" nele.
+
+## Celular
+- **Isolamento é a regra.** O PC só fala com o endereço que a pessoa digitou; a página do iPhone, só com o próprio serviço (`_headers`); o serviço, só com `*.push.apple.com` (`enderecoValido`). Não acrescente bibliotecas, fontes, medições nem permissões de fora.
+- Do código de 16 letras saem quatro valores por HMAC: canal, acesso, cifra e selo. O serviço conhece os dois primeiros; os outros nunca saem do PC e do iPhone. `celular.ps1` e `cripto.js` precisam mudar juntos: há um valor fixo nos dois testes.
+- O aviso leva horário e **quantidade** de tarefas. Nunca texto de tarefa, matéria, plano ou bloqueio. Todo pacote tem 408 letras, para o tamanho não dizer nada.
+- Cada canal é um Durable Object com a própria chave de envio. Vence em 1 hora sem PC e em 45 dias sem contato. Os registros do Cloudflare ficam desligados (`wrangler.toml`).
+- O laço de `avisos.ps1` nunca espera a rede: `Update-Celular` recolhe a resposta na volta seguinte.
+- O aviso fica na lista por 10 minutos depois da hora, e o serviço descarta o repetido (`ultimo`). Sem isso, um relógio adiantado apagaria o aviso antes da entrega.
+- `celular.json` fica fora de `config.json` de propósito: `GET /config.json` e o painel não mostram o código.
+- Teste com `node testes/celular.mjs` (só ele precisa do Node). `--servir 8795` põe o serviço no ar neste PC, com um iPhone simulado.
 
 ## Documentação
 Toda mudança que a pessoa percebe atualiza o guia no mesmo commit, nos dois idiomas: [HOW-TO-USE.md](HOW-TO-USE.md) primeiro, depois [COMO-USAR.md](COMO-USAR.md). Vale para botão, texto, comportamento, limite ou problema novo. Use os nomes exatos da tela em cada idioma. O README fica curto e aponta para o guia; tem inglês primeiro e português depois, e os dois mudam juntos. Regra interna vai aqui; dado guardado, em `PRIVACY.md` e `PRIVACIDADE.md`.

@@ -2,7 +2,7 @@
 param([string]$Usuario, [switch]$Elevado)
 $ErrorActionPreference = 'Stop'
 $destino = "$env:ProgramFiles\ModoEstudo"
-$arquivos = 'config.json', 'comum.ps1', 'bloqueio.ps1', 'avisos.ps1', 'painel.html', 'ingles.json', 'catalogo.json', 'ModoEstudo.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll', 'icone.ico', 'icone.png', 'Instalar.ps1', 'Desinstalar.ps1', 'Liberar.ps1'
+$arquivos = 'config.json', 'comum.ps1', 'bloqueio.ps1', 'avisos.ps1', 'celular.ps1', 'painel.html', 'ingles.json', 'catalogo.json', 'ModoEstudo.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll', 'icone.ico', 'icone.png', 'Instalar.ps1', 'Desinstalar.ps1', 'Liberar.ps1'
 
 if (Test-Path "$PSScriptRoot\comum.ps1") { . "$PSScriptRoot\comum.ps1"; $idioma = Get-IdiomaInicial; $script:Idioma = $idioma }
 

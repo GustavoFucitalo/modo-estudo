@@ -13,6 +13,7 @@ A Windows app for scheduled study sessions that blocks distractions, with Espect
 - Lets you pause, unblock or cancel at any time, after a confirmation.
 - Includes tasks, quick distraction notes, study history and background sounds.
 - Espectro attacks distractions, celebrates each focus block and says goodbye at the end.
+- Optional notices on your iPhone, encrypted from the PC to the phone.
 - Works in English and Portuguese. Switch at the top of the window or in Settings.
 
 ## Requirements
@@ -37,7 +38,7 @@ Then open **Modo Estudo**, set your schedule in **Settings** and choose what to 
 | Uninstall | Run `Desinstalar.ps1`. This also deletes your tasks, history and settings |
 
 ## Privacy
-Everything stays on your computer: the app sends nothing, and there is no account or tracking. It asks before listing your installed apps or checking the address of the current tab. Details in [PRIVACY.md](PRIVACY.md).
+Everything stays on your computer, and there is no account or tracking. The app only uses the internet if you connect your iPhone, and then sends encrypted notices through your own service. It asks before listing your installed apps or checking the address of the current tab. Details in [PRIVACY.md](PRIVACY.md).
 
 ## What it changes in Windows
 Installing requires administrator permission. During sessions, it writes to the `hosts` file and stops the programs on your list from opening. `Desinstalar.ps1` undoes this.
@@ -67,6 +68,7 @@ App de Windows para sessões de estudo com horário, bloqueio de distrações e 
 - Pausar, desbloquear e cancelar são sempre possíveis, com uma confirmação.
 - Tarefas, anotação rápida de distrações, histórico e sons de fundo.
 - O Espectro ataca as distrações, comemora cada bloco e se despede no fim.
+- Avisos no iPhone, opcionais e cifrados do PC até o celular.
 - Funciona em português e em inglês. Troque no alto da janela ou em Configurações.
 
 ## Precisa de
@@ -88,7 +90,7 @@ O app fica no ar com a janela fechada, com um ícone perto do relógio (talvez e
 Arquitetura, regras e testes estão em [AGENTS.md](AGENTS.md).
 
 ## Privacidade
-Tudo fica no seu computador: nada é enviado, e não há conta nem rastreamento. O app pergunta antes de listar seus programas ou de olhar o endereço da aba. Veja [PRIVACIDADE.md](PRIVACIDADE.md).
+Tudo fica no seu computador, e não há conta nem rastreamento. O app só usa a internet se você conectar o iPhone, e aí envia avisos cifrados pelo seu próprio serviço. O app pergunta antes de listar seus programas ou de olhar o endereço da aba. Veja [PRIVACIDADE.md](PRIVACIDADE.md).
 
 ## O que ele altera no Windows
 Pede administrador para instalar. Durante as sessões, escreve no arquivo `hosts` e impede que os programas da sua lista abram. O que já estava aberto só fecha depois de você salvar e confirmar, e o tempo de foco só começa a contar quando tudo estiver fechado. O `Desinstalar.ps1` desfaz.

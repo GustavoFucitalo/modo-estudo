@@ -39,6 +39,8 @@ function Get-Retomada([string]$Id) {
     $texto
 }
 
+. "$PSScriptRoot\celular.ps1"
+
 function Get-Plano($Texto) {
     $limpo = ([string]$Texto -replace '\s+', ' ').Trim()
     $limpo.Substring(0, [Math]::Min(120, $limpo.Length))
@@ -415,6 +417,7 @@ function Clear-Dados([bool]$Tudo) {
         if ((Get-Estado $config $agora $c).Fase -in 'foco', 'pausa', 'pausada') { return T 'Há uma sessão em andamento. Cancele-a antes de apagar tudo.' }
         $erro = Set-Config (Get-ConfigFabrica "$PSScriptRoot\config.json" $script:Idioma)
         if ($erro) { return $erro }
+        $null = Disconnect-Celular
         $c = New-Controle $agora
     } else { $c.plano = '' }
     Save-Json $c $ControlePath
@@ -475,12 +478,17 @@ function Invoke-Pedido($Contexto) {
         Send-Resposta $Contexto 200 'application/json' (ConvertTo-Json -InputObject @(Get-AppsInstalados))
         return
     }
+    if ($rota -eq 'GET /celular') {
+        if ($p.Headers['X-Modo-Estudo'] -ne '1') { Send-Resposta $Contexto 403 'text/plain' (T 'Recusado'); return }
+        Send-Resposta $Contexto 200 'application/json' (Get-SituacaoCelular | ConvertTo-Json)
+        return
+    }
     if ($rota -eq 'GET /dados') {
         $texto = if (Test-Path $DadosPath) { [IO.File]::ReadAllText($DadosPath, [Text.Encoding]::UTF8) } else { '{}' }
         Send-Resposta $Contexto 200 'application/json' $texto
         return
     }
-    if ($rota -in 'POST /acao', 'POST /config', 'POST /dados', 'POST /apagar', 'POST /encerrar', 'POST /conferir') {
+    if ($rota -in 'POST /acao', 'POST /config', 'POST /dados', 'POST /apagar', 'POST /encerrar', 'POST /conferir', 'POST /celular') {
         # Outro site aberto no navegador não consegue enviar este cabeçalho.
         if ($p.Headers['X-Modo-Estudo'] -ne '1' -or $p.ContentLength64 -lt 1 -or $p.ContentLength64 -gt $(if ($rota -eq 'POST /dados') { 4MB } else { 64KB })) { Send-Resposta $Contexto 403 'text/plain' (T 'Recusado'); return }
         $texto = (New-Object IO.StreamReader $p.InputStream, ([Text.Encoding]::UTF8)).ReadToEnd()
@@ -495,6 +503,12 @@ function Invoke-Pedido($Contexto) {
         if ($rota -eq 'POST /conferir') {
             $fase = try { $agora = Get-Date; (Get-Estado ($texto | ConvertFrom-Json) $agora (Read-Controle $ControlePath $agora)).Fase } catch { '' }
             Send-Resposta $Contexto 200 'application/json' (ConvertTo-Json @{ emSessao = $fase -in 'foco', 'pausa', 'pausada' })
+            return
+        }
+        if ($rota -eq 'POST /celular') {
+            $pedido = $texto | ConvertFrom-Json
+            $erro = switch -CaseSensitive ($pedido.acao) { 'conectar' { Connect-Celular $pedido } 'desconectar' { Disconnect-Celular } default { T 'Comando desconhecido.' } }
+            if ($erro) { Send-Resposta $Contexto 400 'text/plain' $erro } else { Send-Resposta $Contexto 200 'application/json' (Get-SituacaoCelular | ConvertTo-Json) }
             return
         }
         if ($rota -eq 'POST /encerrar') { Stop-App; Send-Resposta $Contexto 200 'text/plain' ''; return }
@@ -533,10 +547,11 @@ while ($true) {
         $espera = $servidor.GetContextAsync()
         try { Invoke-Pedido $contexto } catch { try { $contexto.Response.Abort() } catch { } }
     }
-    if ($sair) { $servidor.Stop(); break }
+    if ($sair) { Stop-Celular; $servidor.Stop(); break }
     try { Open-Bandeja } catch { }
 
     try { $controle = Read-Controle $ControlePath (Get-Date) } catch { continue }
+    try { Update-Celular $controle } catch { }
     $e = Get-Estado $config (Get-Date) $controle
     $ate = if ($e.FimFase) { $e.FimFase.ToString('HH:mm') } else { '' }
 

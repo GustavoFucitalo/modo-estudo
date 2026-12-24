@@ -9,3 +9,4 @@ node_modules/
 ferramentas/voz/bruto/
 ferramentas/voz/package*.json
 config.anterior.json
+.wrangler/

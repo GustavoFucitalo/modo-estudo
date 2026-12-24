@@ -12,6 +12,7 @@ Guia para quem vai estudar com o app. Para mexer no código, veja [AGENTS.md](AG
 - [Pausar, desbloquear e cancelar](#pausar-desbloquear-e-cancelar)
 - [O Espectro](#o-espectro)
 - [Tarefas, anotações e histórico](#tarefas-anotações-e-histórico)
+- [Avisos no iPhone](#avisos-no-iphone)
 - [Configurações](#configurações)
 - [Fechar, encerrar e remover](#fechar-encerrar-e-remover)
 - [Problemas comuns](#problemas-comuns)
@@ -114,6 +115,38 @@ Você manda no app. O que alivia o bloqueio só pede uma confirmação.
 - **Onde você parou:** no intervalo e no fim, anote o ponto em que parou. Ele aparece quando a matéria voltar.
 - **Histórico:** no rodapé, mostra seus dias de estudo, anotações e tarefas concluídas.
 
+## Avisos no iPhone
+
+É opcional e fica desligado até você conectar. O iPhone avisa quando a sessão estiver perto, mesmo com o PC desligado.
+
+**Do que precisa:** iOS 16.4 ou mais novo e uma cópia sua do serviço de entrega, que está na pasta `celular` e roda numa conta do [Cloudflare](https://www.cloudflare.com/). Cada pessoa usa o próprio serviço.
+
+**Publicar o serviço** (uma vez, com o [Node.js](https://nodejs.org/) instalado). Na pasta `celular`:
+
+```powershell
+npx wrangler deploy
+```
+
+Ele pede para entrar no Cloudflare e mostra no fim o endereço do seu serviço.
+
+**Conectar:**
+
+1. No iPhone, abra esse endereço no Safari, toque em **Compartilhar** e em **Adicionar à Tela de Início**.
+2. Abra o **Modo Estudo** pelo ícone novo, toque em **Ativar avisos** e permita as notificações.
+3. No PC, abra **Configurações**, **Celular**, digite o endereço e o código que aparecem no iPhone e clique em **Conectar**. O código vale por 1 hora.
+4. O aviso "PC conectado" chega no iPhone.
+
+**O que você recebe:**
+
+- Antes de cada sessão marcada, com o horário e o número de tarefas pendentes.
+- 5 minutos depois do início, se houver tarefas pendentes e ninguém estiver usando o PC.
+
+As próximas duas semanas já ficam agendadas, por isso os avisos chegam com o PC desligado. O que você muda no PC só chega ao iPhone com o PC ligado e na internet. **Estudar agora** não manda aviso, porque você já está lá.
+
+**Para parar**, use **Desconectar** no PC ou no iPhone: o que está no serviço é apagado. **Encerrar**, no ícone perto do relógio, também para os avisos até você abrir o app de novo. Desconecte antes de remover o app.
+
+A página no iPhone só pede permissão para notificar. Ela não vê outros apps, contatos, fotos, localização nem ajustes, e não bloqueia nada no celular.
+
 ## Configurações
 
 | Parte | O que dá para mudar |
@@ -125,6 +158,7 @@ Você manda no app. O que alivia o bloqueio só pede uma confirmação.
 | Matérias | Nome e link da aula |
 | Bloqueios | Apps e sites, e o que fica livre no intervalo |
 | Espectro | Mostrar, canto, tamanho, voz e volume de cada som, com o botão **Ouvir** |
+| Celular | Conectar ou desconectar o iPhone. Vale na hora, sem **Salvar** |
 | Privacidade | Permissão do navegador, baixar seus dados e apagar o histórico ou tudo |
 
 **Escolher apps e sites** mostra as distrações mais comuns. Se você clicar em **Procurar**, aparecem também os apps instalados no seu PC. **Adicionar manualmente** aceita qualquer site, como `exemplo.com`, ou o nome de um programa. Programas essenciais do Windows não podem ser bloqueados.
@@ -155,4 +189,6 @@ powershell -ExecutionPolicy Bypass -File Liberar.ps1
 
 **O Espectro não aparece.** Ele só fica na tela perto da sessão e durante ela. Veja também se **Mostrar** está marcado.
 
-**Onde ficam meus dados?** Só no seu PC. Veja [PRIVACIDADE.md](PRIVACIDADE.md).
+**Os avisos não chegam no iPhone.** Em Configurações, Celular, veja se aparece "Conectado". No iPhone, confira Ajustes, Notificações, Modo Estudo, e se um modo de Foco não está silenciando.
+
+**Onde ficam meus dados?** No seu PC. Se você conectar o iPhone, uma parte cifrada passa pelo serviço. Veja [PRIVACIDADE.md](PRIVACIDADE.md).
